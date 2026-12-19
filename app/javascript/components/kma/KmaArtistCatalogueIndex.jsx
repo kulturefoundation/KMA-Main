@@ -1,8 +1,10 @@
 import React from "react"
 import { Link } from "react-router-dom"
 import { get } from "@rails/request.js"
+import useAuthStore from "@/stores/authStore"
 
 export default function KmaArtistCatalogueIndex() {
+  const { currentUser } = useAuthStore()
   const [artists, setArtists] = React.useState([])
   const [query, setQuery] = React.useState("")
   const [tier, setTier] = React.useState("")
@@ -55,6 +57,7 @@ export default function KmaArtistCatalogueIndex() {
           />
           <div className="flex flex-wrap items-center gap-2">
             <Link to="/artists/apply" className="mr-2 border border-[#9a7938] px-4 py-2 text-xs uppercase tracking-wider text-[#765a25] hover:bg-[#f1ecdf]">Apply as an artist</Link>
+            {currentUser && <Link to="/artist-workspace" className="mr-2 bg-[#0a0a08] px-4 py-2 text-xs uppercase tracking-wider text-[#faf8f3]">Artist workspace</Link>}
             {[["", "All artists"], ["heritage", "Heritage"], ["established", "Established"], ["emerging", "Emerging"]].map(([value, label]) => (
               <button
                 key={value || "all"}
