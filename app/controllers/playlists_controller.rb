@@ -255,7 +255,7 @@ class PlaylistsController < ApplicationController
       twitter: {
         card: "player",
         player: {
-          stream: @track&.playback_media&.url,
+          stream: MediaStreamUrl.for(@track&.playback_media, only_path: false),
           "stream:content_type": "audio/mpeg",
           width: 290,
           height: 58
