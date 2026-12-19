@@ -1,5 +1,7 @@
 # Devise also renders this view without running UsersController#find_user.
 profile = @tenant_profile || @user.tenant_profile_for(Current.tenant) || @user
+profile_tracks = @user.tracks.for_tenant
+profile_tracks = profile_tracks.published unless current_user == @user
 
 json.redirect_to sign_in_return_path if defined?(sign_in_return_path)
 
@@ -34,8 +36,8 @@ json.user do
   json.stats do
     json.followers_count @user.followees(User).count
     json.following_count @user.followers(User).count
-    json.tracks_count @user.tracks.for_tenant.without_dj_sets.count
-    json.mixes_count @user.tracks.for_tenant.dj_sets.count
+    json.tracks_count profile_tracks.without_dj_sets.count
+    json.mixes_count profile_tracks.dj_sets.count
   end
 
   json.menu_items user_menu_items()
