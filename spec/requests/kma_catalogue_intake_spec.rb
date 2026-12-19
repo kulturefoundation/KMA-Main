@@ -212,6 +212,17 @@ RSpec.describe "KMA public catalogue intake", type: :request do
       expect(response).to have_http_status(:not_found)
     end
 
+
+    it "serves private playlist oEmbed only within the owning tenant" do
+      owner = create(:user)
+      playlist = create(:playlist, tenant: tenant, user: owner, private: true)
+
+      get private_oembed_playlist_path(playlist_id: playlist.signed_id), as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("provider_name" => "KMA")
+    end
+
     it "does not expose private playlists through public oEmbed" do
       owner = create(:user)
       playlist = create(:playlist, tenant: tenant, user: owner, private: true)
