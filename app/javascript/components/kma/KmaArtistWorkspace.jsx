@@ -1,6 +1,6 @@
 import React from "react"
 import { Link } from "react-router-dom"
-import { get } from "@rails/request.js"
+import { get, post } from "@rails/request.js"
 import useAuthStore from "@/stores/authStore"
 
 const statusLabel = (value) => (value || "unknown").replaceAll("_", " ")
@@ -10,6 +10,7 @@ export default function KmaArtistWorkspace() {
   const [data, setData] = React.useState(null)
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState("")
+  const [editMessages, setEditMessages] = React.useState({})
 
   React.useEffect(() => {
     if (authLoading || !currentUser) {
