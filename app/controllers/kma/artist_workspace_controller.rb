@@ -20,6 +20,9 @@ module Kma
           id: profile.id,
           slug: profile.slug,
           display_name: profile.display_name,
+          biography: profile.biography,
+          country: profile.country,
+          region: profile.region,
           life_status: profile.life_status,
           catalogue_tier: profile.catalogue_tier,
           published: profile.published?,
@@ -27,6 +30,9 @@ module Kma
           verified: manager.verified_at.present?,
           can_manage_catalogue: catalogue_access,
           public_url: "/artists/#{profile.slug}",
+          edit_requests: profile.profile_edits.where(submitted_by: current_user).order(created_at: :desc).limit(5).map do |edit|
+            { id: edit.id, status: edit.status, submitted_at: edit.created_at, review_notes: edit.review_notes }
+          end,
           tracks: tracks.order(created_at: :desc).limit(50).map do |track|
             {
               id: track.id,
