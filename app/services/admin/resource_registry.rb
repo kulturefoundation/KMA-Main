@@ -2,7 +2,7 @@ module Admin
   class ResourceRegistry
     class ResourceNotFound < StandardError; end
     class ActionFailed < StandardError; end
-    TENANT_RESOURCE_KEYS = %i[tracks events posts kma_artist_profiles kma_artist_applications kma_legacy_artist_claims].freeze
+    TENANT_RESOURCE_KEYS = %i[tracks events posts kma_artist_profiles kma_artist_profile_managers kma_artist_applications kma_legacy_artist_claims].freeze
 
     class << self
       def nav_items(platform_admin: true)
@@ -806,6 +806,55 @@ module Admin
                 { key: "request_information", label: "Request information", kind: "custom", requires_payload: true, endpoint: "/api/admin/kma_artist_applications/#{application.id}/actions/request_information" },
                 { key: "accept", label: "Accept application", kind: "custom", requires_payload: true, endpoint: "/api/admin/kma_artist_applications/#{application.id}/actions/accept" },
                 { key: "decline", label: "Decline application", kind: "custom", requires_payload: true, endpoint: "/api/admin/kma_artist_applications/#{application.id}/actions/decline" }
+              ]
+            }
+          },
+          kma_artist_profile_managers: {
+            label: "Artist Profile Managers",
+            icon: "ShieldCheck",
+            model: Kma::ArtistProfileManager,
+            description: "Manage verified access to KMA artist identities and recording catalogues.",
+            creatable: false,
+            editable: false,
+            destroyable: false,
+            search_fields: %w[relationship permission_level verification_reference],
+            order: ->(relation) { relation.order(updated_at: :desc) },
+            scopes: [
+              { key: "all", label: "All managers", apply: ->(relation) { relation } },
+              { key: "profile", label: "Profile access", apply: ->(relation) { relation.where(permission_level: "profile") } },
+              { key: "catalogue", label: "Catalogue access", apply: ->(relation) { relation.where(permission_level: "catalogue") } },
+              { key: "unverified", label: "Unverified", apply: ->(relation) { relation.where(verified_at: nil) } }
+            ],
+            columns: [
+              { key: "id", label: "ID", type: "number", value: ->(manager) { manager.id } },
+              { key: "artist_profile", label: "Artist", type: "text", value: ->(manager) { manager.artist_profile.display_name } },
+              { key: "user", label: "Account", type: "text", value: ->(manager) { manager.user.username } },
+              { key: "relationship", label: "Relationship", type: "text", value: ->(manager) { manager.relationship } },
+              { key: "permission_level", label: "Permission", type: "badge", value: ->(manager) { manager.permission_level } },
+              { key: "verified_at", label: "Verified", type: "datetime", value: ->(manager) { manager.verified_at } }
+            ],
+            form_fields: [
+              { key: "artist_profile_id", label: "Artist profile ID", type: "number", readonly: true },
+              { key: "user_id", label: "Account ID", type: "number", readonly: true },
+              { key: "relationship", label: "Relationship", type: "text", readonly: true },
+              { key: "permission_level", label: "Permission", type: "text", readonly: true },
+              { key: "verification_reference", label: "Verification evidence reference for this action", type: "text", value: ->(_manager) { nil } },
+              { key: "verified_at", label: "Verified at", type: "datetime", readonly: true }
+            ],
+            permitted_fields: [],
+            custom_actions: [
+              { key: "grant_catalogue_access", label: "Grant verified catalogue access", run: lambda { |manager, payload|
+                manager.grant_catalogue_access!(
+                  reviewer: Current.user,
+                  verification_reference: payload["verification_reference"]
+                )
+                { message: "Catalogue authority verified. Recording uploads remain subject to editorial review and rights clearance." }
+              } }
+            ],
+            row_actions: lambda { |manager|
+              [
+                { key: "review", label: "Review access", kind: "navigate", to: "/admin/kma_artist_profile_managers/#{manager.id}" },
+                { key: "grant_catalogue_access", label: "Verify catalogue authority", kind: "custom", requires_payload: true, endpoint: "/api/admin/kma_artist_profile_managers/#{manager.id}/actions/grant_catalogue_access" }
               ]
             }
           },

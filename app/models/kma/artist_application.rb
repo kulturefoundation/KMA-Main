@@ -36,12 +36,23 @@ module Kma
       authorize_reviewer!(reviewer)
       raise ArgumentError, "Artist profile must belong to the same tenant" unless artist_profile&.tenant_id == tenant_id
 
-      update!(
-        status: "accepted",
-        artist_profile: artist_profile,
-        reviewed_by: reviewer,
-        reviewed_at: Time.current
-      )
+      self.class.transaction do
+        update!(
+          status: "accepted",
+          artist_profile: artist_profile,
+          reviewed_by: reviewer,
+          reviewed_at: Time.current
+        )
+
+        if applicant.present?
+          manager = artist_profile.profile_managers.find_or_initialize_by(user: applicant)
+          manager.relationship = "artist applicant"
+          unless manager.permission_level == "catalogue" && manager.verified_at.present?
+            manager.permission_level = "profile"
+          end
+          manager.save!
+        end
+      end
     end
 
     def decline!(reviewer:, notes:)
