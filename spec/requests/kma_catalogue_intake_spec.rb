@@ -257,4 +257,65 @@ RSpec.describe "KMA public catalogue intake", type: :request do
     end
   end
 
+
+  describe "accepted artist applications and artist workspace" do
+    it "grants profile-only access when an authenticated applicant is accepted" do
+      applicant = create(:user)
+      reviewer = create(:admin_user)
+      profile = create(:kma_artist_profile, tenant: tenant)
+      application = create(
+        :kma_artist_application,
+        tenant: tenant,
+        applicant: applicant,
+        artist_name: profile.display_name
+      )
+
+      application.accept!(reviewer: reviewer, artist_profile: profile)
+
+      manager = profile.profile_managers.find_by!(user: applicant)
+      expect(manager.permission_level).to eq("profile")
+      expect(manager.verified_at).to be_nil
+      expect(application.reload.status).to eq("accepted")
+    end
+
+    it "shows only public recordings to profile-only managers" do
+      user = create(:user)
+      profile = create(:kma_artist_profile, tenant: tenant)
+      create(:kma_artist_profile_manager, artist_profile: profile, user: user, permission_level: "profile")
+      visible = create(:track, tenant: tenant, user: user, editorial_status: "legacy", rights_status: "unverified")
+      pending = create(:track, tenant: tenant, user: user, editorial_status: "pending_review", rights_status: "unverified")
+      create(:kma_artist_profile_track, tenant: tenant, artist_profile: profile, track: visible)
+      create(:kma_artist_profile_track, tenant: tenant, artist_profile: profile, track: pending)
+
+      sign_in user
+      get "/artist-workspace.json", as: :json
+
+      expect(response).to have_http_status(:ok)
+      tracks = response.parsed_body.fetch("profiles").first.fetch("tracks")
+      expect(tracks.map { |track| track.fetch("id") }).to contain_exactly(visible.id)
+    end
+
+    it "shows pending recordings only to verified catalogue managers" do
+      user = create(:user)
+      profile = create(:kma_artist_profile, tenant: tenant)
+      create(
+        :kma_artist_profile_manager,
+        artist_profile: profile,
+        user: user,
+        permission_level: "catalogue",
+        verified_at: Time.current,
+        verified_by: create(:admin_user)
+      )
+      pending = create(:track, tenant: tenant, user: user, editorial_status: "pending_review", rights_status: "unverified")
+      create(:kma_artist_profile_track, tenant: tenant, artist_profile: profile, track: pending)
+
+      sign_in user
+      get "/artist-workspace.json", as: :json
+
+      expect(response).to have_http_status(:ok)
+      tracks = response.parsed_body.fetch("profiles").first.fetch("tracks")
+      expect(tracks.map { |track| track.fetch("id") }).to include(pending.id)
+    end
+  end
+
 end
