@@ -77,6 +77,7 @@ export default function KmaArtistWorkspace() {
                         </div>
                         <Link to={profile.public_url} className="text-sm text-[#9a7938]">View public record ↗</Link>
                       </div>
+                      {profile.can_manage_catalogue && <Link to="/tracks/new" className="mt-5 inline-block bg-[#0a0a08] px-5 py-3 text-xs uppercase tracking-wider text-[#faf8f3]">Submit a recording for review</Link>}
                       {!profile.can_manage_catalogue && <p className="mt-5 max-w-2xl border-l border-[#c9b88f] pl-4 text-sm leading-6 text-[#6a655a]">This account can help maintain the artist profile. Uploading or managing recordings requires separate catalogue authority verified by KMA.</p>}
                       <div className="mt-6">
                         <p className="text-xs uppercase tracking-[0.16em] text-[#777064]">Recordings visible to your access</p>
