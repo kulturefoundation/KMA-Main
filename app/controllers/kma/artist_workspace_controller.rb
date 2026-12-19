@@ -58,7 +58,10 @@ module Kma
           }
         end
 
-      render json: { profiles: profiles, applications: applications }
+      respond_to do |format|
+        format.html { render_blank }
+        format.json { render json: { profiles: profiles, applications: applications } }
+      end
     end
   end
 end
