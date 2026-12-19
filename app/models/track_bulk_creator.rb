@@ -104,7 +104,8 @@ class TrackBulkCreator
     return unless user.present?
 
     managers = Kma::ArtistProfileManager
-      .where(user_id: user.id, permission_level: "catalogue")
+      .joins(:artist_profile)
+      .where(user_id: user.id, permission_level: "catalogue", kma_artist_profiles: { tenant_id: Current.tenant.id })
       .where.not(verified_at: nil)
       .includes(:artist_profile)
       .to_a
