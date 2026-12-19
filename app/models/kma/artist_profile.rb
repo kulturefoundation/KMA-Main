@@ -22,6 +22,10 @@ module Kma
       class_name: "Kma::ArtistApplication",
       foreign_key: :artist_profile_id,
       dependent: :nullify
+    has_many :profile_edits,
+      class_name: "Kma::ArtistProfileEdit",
+      foreign_key: :artist_profile_id,
+      dependent: :destroy
 
     normalizes :slug, with: ->(value) { value.to_s.parameterize }
     validates :display_name, presence: true, length: { maximum: 160 }

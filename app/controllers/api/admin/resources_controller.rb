@@ -117,7 +117,7 @@ module Api
         relation = @resource[:model].all
         return relation if platform_admin?
 
-        if @resource_key == :kma_artist_profile_managers
+        if %i[kma_artist_profile_managers kma_artist_profile_edits].include?(@resource_key)
           relation.joins(:artist_profile).where(kma_artist_profiles: { tenant_id: Current.tenant.id })
         elsif @resource[:model].columns_hash.key?("tenant_id")
           relation.where(tenant_id: Current.tenant.id)

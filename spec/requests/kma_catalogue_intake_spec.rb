@@ -337,4 +337,72 @@ RSpec.describe "KMA public catalogue intake", type: :request do
     end
   end
 
+
+  describe "KMA artist profile edit submissions" do
+    it "queues manager changes for review without changing the public profile" do
+      user = create(:user)
+      profile = create(:kma_artist_profile, tenant: tenant, display_name: "Original Artist Name", published_at: Time.current)
+      create(:kma_artist_profile_manager, artist_profile: profile, user: user, permission_level: "profile")
+
+      sign_in user
+      expect {
+        post "/artist-profiles/#{profile.slug}/edits", params: {
+          artist_profile_edit: {
+            display_name: "Corrected Artist Name",
+            biography: "A verified biography.",
+            country: "Uganda",
+            region: "Central",
+            slug: "attempted-slug-change",
+            catalogue_tier: "heritage"
+          }
+        }, as: :json
+      }.to change(Kma::ArtistProfileEdit, :count).by(1)
+
+      expect(response).to have_http_status(:created)
+      expect(profile.reload.display_name).to eq("Original Artist Name")
+      expect(profile.slug).not_to eq("attempted-slug-change")
+      expect(Kma::ArtistProfileEdit.last.status).to eq("submitted")
+    end
+
+    it "applies proposed profile metadata only after an authorised editor approves it" do
+      user = create(:user)
+      reviewer = create(:admin_user)
+      profile = create(:kma_artist_profile, tenant: tenant, display_name: "Original Artist Name", published_at: Time.current)
+      create(:kma_artist_profile_manager, artist_profile: profile, user: user, permission_level: "profile")
+      edit = Kma::ArtistProfileEdit.create!(
+        artist_profile: profile,
+        submitted_by: user,
+        proposed_attributes: {
+          "display_name" => "Corrected Artist Name",
+          "biography" => "Verified biographical text.",
+          "country" => "Uganda"
+        }
+      )
+
+      edit.approve!(reviewer: reviewer)
+
+      expect(profile.reload.display_name).to eq("Corrected Artist Name")
+      expect(profile.biography).to eq("Verified biographical text.")
+      expect(profile.slug).not_to eq("corrected-artist-name")
+      expect(edit.reload.status).to eq("approved")
+      expect(edit.reviewed_by).to eq(reviewer)
+      expect(edit.reviewed_at).to be_present
+    end
+
+    it "does not allow a profile manager to change catalogue or rights authority" do
+      user = create(:user)
+      profile = create(:kma_artist_profile, tenant: tenant, catalogue_tier: "emerging")
+      create(:kma_artist_profile_manager, artist_profile: profile, user: user, permission_level: "profile")
+
+      sign_in user
+      post "/artist-profiles/#{profile.slug}/edits", params: {
+        artist_profile_edit: { catalogue_tier: "heritage", claim_status: "claimed" }
+      }, as: :json
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(profile.reload.catalogue_tier).not_to eq("heritage")
+    end
+  end
+
+
 end
