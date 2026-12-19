@@ -31,7 +31,10 @@ export default function KmaArtistWorkspace() {
       }
     }
     load()
-    const submitProfileEdit = async (event, profile) => {
+    return () => { cancelled = true }
+  }, [authLoading, currentUser])
+
+  const submitProfileEdit = async (event, profile) => {
     event.preventDefault()
     const form = event.currentTarget
     const values = Object.fromEntries(new FormData(form).entries())
@@ -49,9 +52,6 @@ export default function KmaArtistWorkspace() {
       setEditMessages((current) => ({ ...current, [profile.id]: err.message || "Your changes could not be submitted." }))
     }
   }
-
-  return () => { cancelled = true }
-  }, [authLoading, currentUser])
 
   return (
     <main className="min-h-screen bg-[#faf8f3] text-[#0a0a08]">
