@@ -53,10 +53,14 @@ class Playlist < ApplicationRecord
   scope :with_visible_tracks, ->(viewer = nil) {
     tracks = TrackPlaylist.joins(:track)
       .where("track_playlists.playlist_id = playlists.id")
-    visibility = Track.arel_table[:private].eq(false).or(Track.arel_table[:private].eq(nil))
-    if viewer.present?
-      visibility = visibility.or(arel_table[:user_id].eq(viewer.id)).or(arel_table[:label_id].eq(viewer.id))
+    public_visibility = Track.arel_table[:private].eq(false).or(Track.arel_table[:private].eq(nil))
+    public_visibility = public_visibility.and(Track.arel_table[:editorial_status].in(%w[approved legacy]))
+    visibility = if viewer.present?
+      public_visibility.or(arel_table[:user_id].eq(viewer.id)).or(arel_table[:label_id].eq(viewer.id))
+    else
+      public_visibility
     end
+    visibility = visibility.and(Track.arel_table[:rights_status].not_in(%w[disputed restricted]))
 
     # EXISTS keeps each playlist unique without joining every track into the paginated result.
     where(tracks.where(visibility).arel.exists)
@@ -175,9 +179,10 @@ class Playlist < ApplicationRecord
 
   def visible_track_playlists_for(viewer = nil)
     scope = track_playlists.joins(:track).includes(:track).order("track_playlists.position ASC")
+    scope = scope.where.not(tracks: { rights_status: %w[disputed restricted] })
     return scope if owner_viewing?(viewer)
 
-    scope.where(tracks: { private: [false, nil] })
+    scope.where(tracks: { private: [false, nil], editorial_status: %w[approved legacy] })
   end
 
   def visible_track_playlist_records_for(viewer = nil)
@@ -185,15 +190,16 @@ class Playlist < ApplicationRecord
     return visible_track_playlists_for(viewer).to_a unless association(:track_playlists).loaded?
 
     owner = owner_viewing?(viewer)
-    track_playlists.select { |item| item.track.present? && (owner || !item.track.private?) }
+    track_playlists.select { |item| item.track.present? && (!item.track.playback_blocked? && (owner || item.track.publicly_available?)) }
       .sort_by { |item| item.position || Float::INFINITY }
   end
 
   def visible_tracks_for(viewer = nil)
     scope = tracks.joins(:track_playlists).distinct.order("track_playlists.position")
+    scope = scope.where.not(tracks: { rights_status: %w[disputed restricted] })
     return scope if owner_viewing?(viewer)
 
-    scope.where(tracks: { private: [false, nil] })
+    scope.where(tracks: { private: [false, nil], editorial_status: %w[approved legacy] })
   end
 
   def ordered_tracks(viewer = nil)

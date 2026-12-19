@@ -232,7 +232,12 @@ Rails.application.routes.draw do
   post "/search", to: "search#create"
   get "/oembed/", to: "oembed#show", as: :oembed
   get "/become/:id", to: "application#become"
-  get "/artists", to: "users#index"
+  get "/artists", to: "kma/artist_profiles#index"
+  get "/artists/apply", to: "kma/artist_applications#new", as: :kma_artist_application
+  get "/artists/:slug", to: "kma/artist_profiles#show", as: :kma_artist
+  get "/community/artists", to: "users#index"
+  get "/catalogue/artists", to: "kma/artist_profiles#index", as: :kma_artist_profiles
+  get "/catalogue/artists/:slug", to: "kma/artist_profiles#show", as: :kma_artist_profile
   post "/artist-applications", to: "kma/artist_applications#create"
   post "/legacy-artist-claims", to: "kma/legacy_artist_claims#create"
   patch "/profiles/:id/description", to: "users#update_description", as: :profile_description
@@ -403,6 +408,8 @@ Rails.application.routes.draw do
   get "/dj-sets", to: "tracks#dj_sets", as: :dj_sets
 
   get "/tracks/genre/:tag", to: "tags#index", as: :track_tag
+
+  get "/tracks/media/:signed_track_id/:attachment_name", to: "track_media#show", as: :track_media
 
   resources :tracks do
     collection do

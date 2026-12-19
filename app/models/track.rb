@@ -10,8 +10,12 @@ class Track < ApplicationRecord
 
   belongs_to :tenant
   belongs_to :user
+  belongs_to :editorial_reviewed_by, class_name: "User", optional: true
+  belongs_to :rights_verified_by, class_name: "User", optional: true
   has_many :track_artists, dependent: :destroy
   has_many :artists, through: :track_artists, source: :user
+  has_many :kma_artist_profile_tracks, class_name: "Kma::ArtistProfileTrack", dependent: :destroy
+  has_many :kma_artist_profiles, through: :kma_artist_profile_tracks, source: :artist_profile
 
   has_many :track_comments
   has_many :track_playlists, dependent: :destroy
@@ -65,7 +69,7 @@ class Track < ApplicationRecord
   attr_accessor :step, :tab
 
   scope :for_tenant, ->(tenant = Current.tenant) { tenant.present? ? where(tenant_id: tenant.id) : none }
-  scope :published, -> { for_tenant.where(private: false) }
+  scope :published, -> { for_tenant.where(private: false, editorial_status: %w[approved legacy]).where.not(rights_status: %w[disputed restricted]) }
   # scope :private, -> { where.not(:private => true)}
   scope :latests, -> { order("id desc") }
 
@@ -267,6 +271,67 @@ class Track < ApplicationRecord
     return Rails.application.routes.url_helpers.rails_storage_proxy_url(url) if url.present?
 
     url || AlbumsHelper.default_image_sqr
+  end
+
+  EDITORIAL_STATUSES = %w[pending_review approved rejected rights_hold legacy].freeze
+  RIGHTS_STATUSES = %w[unverified submitted cleared disputed restricted].freeze
+
+  validates :editorial_status, inclusion: { in: EDITORIAL_STATUSES }
+  validates :rights_status, inclusion: { in: RIGHTS_STATUSES }
+
+  scope :awaiting_editorial_review, -> { where(editorial_status: "pending_review") }
+  scope :rights_attention_required, -> { where(rights_status: %w[unverified submitted disputed restricted]) }
+
+  def playback_blocked?
+    rights_status.in?(%w[disputed restricted]) || editorial_status == "rights_hold"
+  end
+
+  def publicly_available?
+    !private? && !playback_blocked? && %w[approved legacy].include?(editorial_status)
+  end
+
+  def clear_rights!(reviewer:, evidence_reference:)
+    raise ArgumentError, "A reviewer is required" unless authorized_editor?(reviewer)
+    raise ArgumentError, "A rights evidence reference is required" if evidence_reference.to_s.strip.blank?
+
+    update!(
+      rights_status: "cleared",
+      rights_evidence_reference: evidence_reference.to_s.strip,
+      rights_verified_by: reviewer,
+      rights_verified_at: Time.current
+    )
+  end
+
+  def approve_for_publication!(reviewer:, notes: nil)
+    raise ArgumentError, "Rights must be cleared before publication" unless rights_status == "cleared"
+    raise ArgumentError, "A reviewer is required" unless authorized_editor?(reviewer)
+
+    update!(
+      editorial_status: "approved",
+      editorial_reviewed_by: reviewer,
+      editorial_reviewed_at: Time.current,
+      editorial_notes: notes
+    )
+  end
+
+  def place_on_rights_hold!(reviewer:, notes:)
+    raise ArgumentError, "A reviewer is required" unless authorized_editor?(reviewer)
+    raise ArgumentError, "A reason is required" if notes.to_s.strip.blank?
+
+    update!(
+      editorial_status: "rights_hold",
+      rights_status: "disputed",
+      editorial_reviewed_by: reviewer,
+      editorial_reviewed_at: Time.current,
+      editorial_notes: notes
+    )
+  end
+
+  def authorized_editor?(reviewer)
+    return false if reviewer.blank?
+    return true if reviewer.admin?
+
+    reviewer.membership_for(tenant)&.role.to_s.in?(%w[editor admin owner])
   end
 
   def self.permission_definitions

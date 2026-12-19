@@ -19,7 +19,8 @@ class TracksController < ApplicationController
       .with_attached_cover
       .includes(
         user: { avatar_attachment: :blob },
-        artists: { avatar_attachment: :blob }
+        artists: { avatar_attachment: :blob },
+        kma_artist_profiles: []
       )
 
     respond_to do |format|
@@ -155,7 +156,7 @@ class TracksController < ApplicationController
 
   def private_access
     @track = Track.find_signed(params[:id])
-    raise ActiveRecord::RecordNotFound unless @track&.tenant_id == Current.tenant.id
+    raise ActiveRecord::RecordNotFound unless @track&.tenant_id == Current.tenant.id && !@track.playback_blocked?
     get_meta_tags
     render "show"
   end
@@ -192,8 +193,8 @@ class TracksController < ApplicationController
       # description: @track.description,
       keywords: @track.tags.join(", "),
       # url: Routes.articles_show_url(socket, :show, track.id),
-      title: "#{@track.title} on Rauversion",
-      description: "Stream #{@track.title} by #{@track.user.username} on Rauversion.",
+      title: "#{@track.title} on KMA",
+      description: "Listen to #{@track.title} by #{@track.user.username} on KMA.",
       image: @track&.cover_url(:small),
       "twitter:player": track_embed_url(@track),
       twitter: {
@@ -266,6 +267,9 @@ class TracksController < ApplicationController
 
   def load_track_for_show
     track = Track.for_tenant.friendly.find(params[:id])
+    raise ActiveRecord::RecordNotFound if track.playback_blocked?
+    raise ActiveRecord::RecordNotFound unless track.publicly_available? || track.editable_by?(current_user)
+
     @user = track.user
     @track = User.track_preloaded_by_user(
       current_user_id: current_user&.id,

@@ -63,4 +63,49 @@ RSpec.describe Kma::ArtistProfile, type: :model do
     expect(claim).not_to be_valid
     expect(claim.errors[:artist_profile]).to include("must belong to the same tenant")
   end
+  it "verifies a legacy representative but grants profile access only" do
+    profile = create(:kma_artist_profile, tenant: tenant)
+    claimant = create(:user)
+    reviewer = create(:admin_user)
+    claim = create(
+      :kma_legacy_artist_claim,
+      tenant: tenant,
+      artist_profile: profile,
+      claimant: claimant,
+      email: claimant.email
+    )
+
+    claim.approve!(reviewer: reviewer, verification_reference: "ESTATE-VERIFICATION-2026-004")
+
+    manager = profile.profile_managers.find_by!(user: claimant)
+    expect(manager.permission_level).to eq("profile")
+    expect(manager.verified_at).to be_present
+    expect(manager.verified_by).to eq(reviewer)
+    expect(profile.reload.claim_status).to eq("claimed")
+    expect(claim.reload.status).to eq("approved")
+    expect(claim.verification_reference).to eq("ESTATE-VERIFICATION-2026-004")
+  end
+
+  it "connects a recording to an artist identity without requiring an artist user account" do
+    profile = create(:kma_artist_profile, tenant: tenant, life_status: "deceased")
+    uploader = create(:user)
+    track = create(:track, tenant: tenant, user: uploader, editorial_status: "approved", rights_status: "cleared")
+    create(:kma_artist_profile_track, tenant: tenant, artist_profile: profile, track: track)
+
+    expect(profile.reload.tracks).to contain_exactly(track)
+    expect(track.reload.kma_artist_profiles).to contain_exactly(profile)
+  end
+
+  it "rejects recording credits that cross tenant boundaries" do
+    profile = create(:kma_artist_profile, tenant: tenant)
+    other_tenant = create(:tenant)
+    uploader = create(:user)
+    track = create(:track, tenant: other_tenant, user: uploader)
+
+    credit = build(:kma_artist_profile_track, tenant: tenant, artist_profile: profile, track: track)
+
+    expect(credit).not_to be_valid
+    expect(credit.errors[:track]).to include("must belong to the same tenant")
+  end
+
 end
