@@ -66,6 +66,5 @@ class CreateKmaCatalogueIntake < ActiveRecord::Migration[8.1]
       t.timestamps
     end
     add_index :kma_legacy_artist_claims, [:tenant_id, :status]
-    add_index :kma_legacy_artist_claims, :artist_profile_id
   end
 end
