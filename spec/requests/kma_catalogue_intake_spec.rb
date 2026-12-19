@@ -391,7 +391,7 @@ RSpec.describe "KMA public catalogue intake", type: :request do
 
     it "does not allow a profile manager to change catalogue or rights authority" do
       user = create(:user)
-      profile = create(:kma_artist_profile, tenant: tenant)
+      profile = create(:kma_artist_profile, tenant: tenant, catalogue_tier: "emerging")
       create(:kma_artist_profile_manager, artist_profile: profile, user: user, permission_level: "profile")
 
       sign_in user
