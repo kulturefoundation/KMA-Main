@@ -49,7 +49,6 @@ module Kma
             id: application.id,
             artist_name: application.artist_name,
             status: application.status,
-            review_notes: application.review_notes,
             submitted_at: application.submitted_at,
             profile: application.artist_profile && {
               display_name: application.artist_profile.display_name,
