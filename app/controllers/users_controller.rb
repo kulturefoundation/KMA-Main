@@ -73,7 +73,9 @@ class UsersController < ApplicationController
   end
 
   def search_tracks
-    @q = @user.tracks.for_tenant.ransack(title_cont: params[:q])
+    track_scope = @user.tracks.for_tenant
+    track_scope = track_scope.published unless current_user == @user
+    @q = track_scope.ransack(title_cont: params[:q])
     @tracks = @q.result
       .with_attached_cover
       .includes(cover_attachment: :blob)
@@ -94,6 +96,7 @@ class UsersController < ApplicationController
       .or(Playlist.for_tenant.where(label_id: @user.id))
 
     @playlists = ownership_scope
+      .with_visible_tracks(current_user)
       .where(playlist_type: @kind)
       .with_attached_cover
         .includes(
@@ -133,6 +136,7 @@ class UsersController < ApplicationController
     @collection = Playlist.for_tenant
     .where(user_id: @user.id).or(Playlist.for_tenant.where(label_id: @user.id))
     .where.not(playlist_type: ["album", "ep"])
+    .with_visible_tracks(current_user)
     .with_attached_cover
         .includes(
           user: { avatar_attachment: :blob },
@@ -170,6 +174,7 @@ class UsersController < ApplicationController
       .where(user_id: @user.id)
       .or(Playlist.for_tenant.where(label_id: @user.id))
       .where(playlist_type: ["album", "ep"])
+      .with_visible_tracks(current_user)
       .with_attached_cover
         .includes(
           user: { avatar_attachment: :blob },
@@ -208,6 +213,7 @@ class UsersController < ApplicationController
     @collection = Playlist.for_tenant
       .where(user_id: @user.id)
       .or(Playlist.for_tenant.where(label_id: @user.id))
+      .with_visible_tracks(current_user)
       .with_attached_cover
       .includes(
           user: { avatar_attachment: :blob },
@@ -352,7 +358,9 @@ class UsersController < ApplicationController
         FROM tracks
         WHERE tracks.user_id = users.id
           AND tracks.tenant_id = #{Current.tenant.id.to_i}
-          AND tracks.private = FALSE
+          AND tracks.private IS NOT TRUE
+          AND tracks.editorial_status IN ('approved', 'legacy')
+          AND COALESCE(tracks.rights_status, 'unverified') NOT IN ('disputed', 'restricted')
       )
     SQL
   end
@@ -380,9 +388,10 @@ class UsersController < ApplicationController
   end
 
   def get_tracks
-    @tracks = @user.tracks
-      .for_tenant
-      .without_dj_sets
+    track_scope = @user.tracks.for_tenant.without_dj_sets
+    track_scope = track_scope.published unless current_user == @user
+
+    @tracks = track_scope
       .with_attached_cover
       .includes(user: { avatar_attachment: :blob })
       .order(created_at: :desc)
@@ -407,7 +416,8 @@ class UsersController < ApplicationController
     @playlists = Playlist.for_tenant
       .where(user_id: @user.id)
       .or(Playlist.for_tenant.where(label_id: @user.id))
-      .where(private: false)
+      .where(private: [false, nil])
+      .with_visible_tracks(current_user)
       .with_attached_cover
       .includes(user: {avatar_attachment: :blob})
       .includes(tracks: {cover_attachment: :blob})
