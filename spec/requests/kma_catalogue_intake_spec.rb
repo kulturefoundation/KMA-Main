@@ -318,4 +318,23 @@ RSpec.describe "KMA public catalogue intake", type: :request do
     end
   end
 
+
+  describe "verified catalogue authority" do
+    it "requires an editor and a verification reference before granting catalogue access" do
+      manager = create(:kma_artist_profile_manager)
+      reviewer = create(:admin_user)
+
+      expect {
+        manager.grant_catalogue_access!(reviewer: reviewer, verification_reference: "")
+      }.to raise_error(ArgumentError, "A catalogue authority verification reference is required")
+
+      manager.grant_catalogue_access!(reviewer: reviewer, verification_reference: "KMA-AUTH-2026-014")
+
+      expect(manager.reload.permission_level).to eq("catalogue")
+      expect(manager.verified_by).to eq(reviewer)
+      expect(manager.verified_at).to be_present
+      expect(manager.verification_reference).to eq("KMA-AUTH-2026-014")
+    end
+  end
+
 end
