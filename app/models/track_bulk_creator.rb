@@ -42,7 +42,10 @@ class TrackBulkCreator
     end
 
     ActiveRecord::Base.transaction do
-      tracks.each(&:save!)
+      tracks.each do |track|
+        track.save!
+        attach_kma_artist_profile!(track)
+      end
       create_playlist! if make_playlist?
     end
 
@@ -95,6 +98,24 @@ class TrackBulkCreator
     if artist_id.present? && selected_artist.blank?
       errors.add(:artist_id, I18n.t("tracks.new.messages.invalid_label_artist"))
     end
+  end
+
+  def attach_kma_artist_profile!(track)
+    return unless user.present?
+
+    managers = Kma::ArtistProfileManager
+      .where(user_id: user.id, permission_level: "catalogue")
+      .where.not(verified_at: nil)
+      .includes(:artist_profile)
+      .to_a
+    return unless managers.one?
+
+    profile = managers.first.artist_profile
+    track.kma_artist_profile_tracks.create!(
+      tenant: track.tenant,
+      artist_profile: profile,
+      role: "primary_artist"
+    )
   end
 
   def create_playlist!
