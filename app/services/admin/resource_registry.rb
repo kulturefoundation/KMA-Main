@@ -2,7 +2,7 @@ module Admin
   class ResourceRegistry
     class ResourceNotFound < StandardError; end
     class ActionFailed < StandardError; end
-    TENANT_RESOURCE_KEYS = %i[tracks events posts kma_artist_profiles kma_artist_profile_managers kma_artist_applications kma_legacy_artist_claims].freeze
+    TENANT_RESOURCE_KEYS = %i[tracks events posts kma_artist_profiles kma_artist_profile_managers kma_artist_profile_edits kma_artist_applications kma_legacy_artist_claims].freeze
 
     class << self
       def nav_items(platform_admin: true)
@@ -740,6 +740,53 @@ module Admin
               [
                 { key: "review", label: "Review", kind: "navigate", to: "/admin/kma_artist_profiles/#{profile.id}" },
                 { key: "publish_profile", label: "Publish profile", kind: "custom", endpoint: "/api/admin/kma_artist_profiles/#{profile.id}/actions/publish_profile" }
+              ]
+            }
+          },
+          kma_artist_profile_edits: {
+            label: "Artist Profile Edit Requests",
+            icon: "FilePenLine",
+            model: Kma::ArtistProfileEdit,
+            description: "Review profile changes submitted by verified artist profile managers.",
+            creatable: false,
+            editable: false,
+            destroyable: false,
+            search_fields: %w[status review_notes],
+            order: ->(relation) { relation.order(created_at: :desc) },
+            scopes: %w[submitted approved rejected].map { |status|
+              { key: status, label: status.humanize, apply: ->(relation) { relation.where(status: status) } }
+            }.prepend({ key: "all", label: "All requests", apply: ->(relation) { relation } }),
+            columns: [
+              { key: "id", label: "ID", type: "number", value: ->(edit) { edit.id } },
+              { key: "artist", label: "Artist", type: "text", value: ->(edit) { edit.artist_profile.display_name } },
+              { key: "submitted_by", label: "Submitted by", type: "text", value: ->(edit) { edit.submitted_by.email } },
+              { key: "status", label: "Status", type: "badge", value: ->(edit) { edit.status } },
+              { key: "created_at", label: "Submitted", type: "datetime", value: ->(edit) { edit.created_at } }
+            ],
+            form_fields: [
+              { key: "artist_profile_id", label: "Artist profile ID", type: "number", readonly: true },
+              { key: "submitted_by_id", label: "Submitted by account ID", type: "number", readonly: true },
+              { key: "proposed_attributes", label: "Proposed changes", type: "textarea", readonly: true, value: ->(edit) { edit.proposed_attributes.to_json } },
+              { key: "status", label: "Status", type: "text", readonly: true },
+              { key: "review_notes", label: "Decision notes", type: "textarea", readonly: true },
+              { key: "notes", label: "Reason for rejection", type: "textarea", value: ->(_edit) { nil } }
+            ],
+            permitted_fields: [],
+            custom_actions: [
+              { key: "approve", label: "Approve profile changes", run: lambda { |edit|
+                edit.approve!(reviewer: Current.user)
+                { message: "Profile changes approved and published." }
+              } },
+              { key: "reject", label: "Reject profile changes", run: lambda { |edit, payload|
+                edit.reject!(reviewer: Current.user, notes: payload["notes"])
+                { message: "Profile changes rejected with a recorded reason." }
+              } }
+            ],
+            row_actions: lambda { |edit|
+              [
+                { key: "review", label: "Review", kind: "navigate", to: "/admin/kma_artist_profile_edits/#{edit.id}" },
+                { key: "approve", label: "Approve changes", kind: "custom", endpoint: "/api/admin/kma_artist_profile_edits/#{edit.id}/actions/approve" },
+                { key: "reject", label: "Reject changes", kind: "custom", requires_payload: true, endpoint: "/api/admin/kma_artist_profile_edits/#{edit.id}/actions/reject" }
               ]
             }
           },
