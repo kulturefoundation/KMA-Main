@@ -333,7 +333,8 @@ class TracksController < ApplicationController
     return if current_user.is_creator?
 
     authorized_profiles = Kma::ArtistProfileManager
-      .where(user_id: current_user.id, permission_level: "catalogue")
+      .joins(:artist_profile)
+      .where(user_id: current_user.id, permission_level: "catalogue", kma_artist_profiles: { tenant_id: Current.tenant.id })
       .where.not(verified_at: nil)
       .count
     return if authorized_profiles == 1
