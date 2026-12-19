@@ -115,7 +115,6 @@ export default function KmaArtistWorkspace() {
                         <span className="text-xs uppercase tracking-wider text-[#9a7938]">{statusLabel(application.status)}</span>
                       </div>
                       <p className="mt-2 text-xs text-[#777064]">Submitted {application.submitted_at ? new Date(application.submitted_at).toLocaleDateString() : "—"}</p>
-                      {application.review_notes && <p className="mt-3 text-sm leading-6 text-[#625d53]">{application.review_notes}</p>}
                       {application.profile && <Link to={`/artists/${application.profile.slug}`} className="mt-3 inline-block text-sm text-[#9a7938]">View linked artist profile ↗</Link>}
                     </article>
                   ))}
