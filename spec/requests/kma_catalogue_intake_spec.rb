@@ -184,4 +184,66 @@ RSpec.describe "KMA public catalogue intake", type: :request do
     end
   end
 
+
+  describe "legacy embed access" do
+    it "blocks a rights-held track through its signed private embed URL" do
+      artist = create(:user)
+      track = create(
+        :track,
+        tenant: tenant,
+        user: artist,
+        private: true,
+        editorial_status: "rights_hold",
+        rights_status: "disputed"
+      )
+
+      get private_embed_path(track.signed_id)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "does not allow a signed playlist embed to cross tenant boundaries" do
+      other_tenant = create(:tenant)
+      owner = create(:user)
+      playlist = create(:playlist, tenant: other_tenant, user: owner, private: true)
+
+      get playlist_private_embed_path(playlist.signed_id)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "does not expose private playlists through public oEmbed" do
+      owner = create(:user)
+      playlist = create(:playlist, tenant: tenant, user: owner, private: true)
+
+      get oembed_playlist_show_path(playlist, format: :json)
+
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
+  describe "public album visibility" do
+    it "omits albums with no publicly visible recordings and counts only visible recordings" do
+      owner = create(:user)
+      hidden_only = create(:playlist, tenant: tenant, user: owner, private: false, playlist_type: "album")
+      hidden_track = create(:track, tenant: tenant, user: owner, private: false, editorial_status: "pending_review", rights_status: "unverified")
+      hidden_only.track_playlists.create!(track: hidden_track)
+
+      mixed_album = create(:playlist, tenant: tenant, user: owner, private: false, playlist_type: "album")
+      visible_track = create(:track, tenant: tenant, user: owner, private: false, editorial_status: "legacy", rights_status: "unverified")
+      pending_track = create(:track, tenant: tenant, user: owner, private: false, editorial_status: "pending_review", rights_status: "unverified")
+      mixed_album.track_playlists.create!(track: visible_track)
+      mixed_album.track_playlists.create!(track: pending_track)
+
+      get albums_playlists_path, as: :json
+
+      expect(response).to have_http_status(:ok)
+      albums = response.parsed_body.fetch("collection")
+      expect(albums.map { |album| album.fetch("id") }).to include(mixed_album.id)
+      expect(albums.map { |album| album.fetch("id") }).not_to include(hidden_only.id)
+      visible_album = albums.find { |album| album.fetch("id") == mixed_album.id }
+      expect(visible_album.fetch("tracks_count")).to eq(1)
+    end
+  end
+
 end
