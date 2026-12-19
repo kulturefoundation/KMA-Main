@@ -186,6 +186,7 @@ class PlaylistsController < ApplicationController
 
   def albums
     base_query = visible_playlist_scope
+      .with_visible_tracks(current_user)
       .with_attached_cover
       .includes(user: {avatar_attachment: :blob})
       .includes(tracks: {cover_attachment: :blob})
@@ -254,7 +255,7 @@ class PlaylistsController < ApplicationController
       twitter: {
         card: "player",
         player: {
-          stream: @track&.playback_media&.url,
+          stream: MediaStreamUrl.for(@track&.playback_media, only_path: false),
           "stream:content_type": "audio/mpeg",
           width: 290,
           height: 58

@@ -30,11 +30,13 @@ RSpec.describe Track, type: :model do
       @track1 = FactoryBot.create(:track, private: false, user: user, created_at: 1.day.ago)
       @track2 = FactoryBot.create(:track, private: true, user: user, created_at: 2.days.ago)
       @track3 = FactoryBot.create(:track, private: false, user: user, created_at: 3.days.ago)
+      @track4 = FactoryBot.create(:track, private: nil, user: user, editorial_status: "legacy", created_at: 4.days.ago)
+      @pending_track = FactoryBot.create(:track, private: false, user: user, editorial_status: "pending_review", created_at: 5.days.ago)
     end
 
     describe ".published" do
-      it "returns only published tracks" do
-        expect(Track.published).to contain_exactly(@track1, @track3)
+      it "returns public legacy tracks with nil privacy while excluding private and unreviewed tracks" do
+        expect(Track.published).to contain_exactly(@track1, @track3, @track4)
       end
     end
 

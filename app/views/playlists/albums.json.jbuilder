@@ -8,7 +8,7 @@ json.collection @playlists do |playlist|
   json.id playlist.id
   json.title playlist.title
   json.description playlist.description
-  json.tracks_count playlist.tracks&.count || 0
+  json.tracks_count playlist.visible_tracks_for(current_user).count
   json.cover_url rails_blob_url(playlist.cover.variant(resize_to_fill: [400, 400])) if playlist.cover.attached?
   if playlist.cover.attached?
     json.cover_urls do

@@ -5,7 +5,7 @@ class EmbedsController < ApplicationController
 
   def show
     @track = Track.published.friendly.find(params[:track_id]) if params[:track_id].present?
-    @playlist = Playlist.for_tenant.friendly.find(params[:playlist_id]) if params[:playlist_id].present?
+    @playlist = Playlist.published.friendly.find(params[:playlist_id]) if params[:playlist_id].present?
   end
 
   #  def show
@@ -22,42 +22,42 @@ class EmbedsController < ApplicationController
     render :show
   end
 
-  def private_playlist
-    @playlist = Playlist.find_by_signed_id(params[:playlist_id])
-    return render status: 404, plain: "This playlist is private or not found" unless @playlist
-
-    render :show_playlist
-  end
-
   def oembed_show
     if params[:track_id]
       @track = Track.published.friendly.find(params[:track_id])
       return render status: 404, plain: "This track is private or not found" unless @track
       render json: data_for_oembed_track(@track)
     else
-      @playlist = Playlist.for_tenant.friendly.find(params[:playlist_id])
+      @playlist = Playlist.published.friendly.find(params[:playlist_id])
       return render status: 404, plain: "This playlist is private or not found" unless @playlist
       render json: data_for_oembed_playlist(@playlist)
     end
   end
 
   def oembed_private_show
-    @track = Track.find_signed(params[:track_id])
-    return render status: 404, plain: "This track is private or not found" unless @track&.tenant_id == Current.tenant.id && !@track.playback_blocked?
+    if params[:track_id].present?
+      @track = Track.find_signed(params[:track_id])
+      return render status: 404, plain: "This track is private or not found" unless @track&.tenant_id == Current.tenant.id && !@track.playback_blocked?
 
-    render json: data_for_oembed_track(@track)
+      render json: data_for_oembed_track(@track)
+    else
+      @playlist = Playlist.find_signed(params[:playlist_id])
+      return render status: 404, plain: "This playlist is private or not found" unless @playlist&.tenant_id == Current.tenant.id
+
+      render json: data_for_oembed_playlist(@playlist)
+    end
   end
 
   def private_track
     @track = Track.find_signed(params[:track_id])
-    return render status: 404, plain: "This track is private or not found" unless @track&.tenant_id == Current.tenant.id
+    return render status: 404, plain: "This track is private or not found" unless @track&.tenant_id == Current.tenant.id && !@track.playback_blocked?
 
     render :show
   end
 
   def private_playlist
     @playlist = Playlist.find_signed(params[:playlist_id])
-    return render status: 404, plain: "This playlist is private or not found" unless @playlist
+    return render status: 404, plain: "This playlist is private or not found" unless @playlist&.tenant_id == Current.tenant.id
 
     render :show
   end
