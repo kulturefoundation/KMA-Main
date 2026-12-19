@@ -330,7 +330,15 @@ class TracksController < ApplicationController
   end
 
   def check_activated_account
-    redirect_to( root_path, notice: t("not_activated_account")) and return unless current_user.is_creator?
+    return if current_user.is_creator?
+
+    authorized_profiles = Kma::ArtistProfileManager
+      .where(user_id: current_user.id, permission_level: "catalogue")
+      .where.not(verified_at: nil)
+      .count
+    return if authorized_profiles == 1
+
+    redirect_to(root_path, notice: t("not_activated_account"))
   end
 
   def track_bulk_params
