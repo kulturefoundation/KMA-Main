@@ -838,7 +838,7 @@ module Admin
               { key: "user_id", label: "Account ID", type: "number", readonly: true },
               { key: "relationship", label: "Relationship", type: "text", readonly: true },
               { key: "permission_level", label: "Permission", type: "text", readonly: true },
-              { key: "verification_reference", label: "Verification reference", type: "text", readonly: true },
+              { key: "verification_reference", label: "Verification evidence reference for this action", type: "text", value: ->(_manager) { nil } },
               { key: "verified_at", label: "Verified at", type: "datetime", readonly: true }
             ],
             permitted_fields: [],
