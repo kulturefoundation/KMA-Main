@@ -186,6 +186,7 @@ class PlaylistsController < ApplicationController
 
   def albums
     base_query = visible_playlist_scope
+      .with_visible_tracks(current_user)
       .with_attached_cover
       .includes(user: {avatar_attachment: :blob})
       .includes(tracks: {cover_attachment: :blob})
