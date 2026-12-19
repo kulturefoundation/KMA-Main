@@ -31,7 +31,26 @@ export default function KmaArtistWorkspace() {
       }
     }
     load()
-    return () => { cancelled = true }
+    const submitProfileEdit = async (event, profile) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const values = Object.fromEntries(new FormData(form).entries())
+    setEditMessages((current) => ({ ...current, [profile.id]: "Submitting changes…" }))
+    try {
+      const response = await post(`/artist-profiles/${encodeURIComponent(profile.slug)}/edits`, {
+        responseKind: "json",
+        body: JSON.stringify({ artist_profile_edit: values })
+      })
+      const result = await response.json
+      if (!response.ok) throw new Error(result.error || "Your changes could not be submitted.")
+      setEditMessages((current) => ({ ...current, [profile.id]: result.message || "Changes submitted for review." }))
+      form.reset()
+    } catch (err) {
+      setEditMessages((current) => ({ ...current, [profile.id]: err.message || "Your changes could not be submitted." }))
+    }
+  }
+
+  return () => { cancelled = true }
   }, [authLoading, currentUser])
 
   return (
@@ -80,6 +99,32 @@ export default function KmaArtistWorkspace() {
                       </div>
                       {profile.can_manage_catalogue && <Link to="/tracks/new" className="mt-5 inline-block bg-[#0a0a08] px-5 py-3 text-xs uppercase tracking-wider text-[#faf8f3]">Submit a recording for review</Link>}
                       {!profile.can_manage_catalogue && <p className="mt-5 max-w-2xl border-l border-[#c9b88f] pl-4 text-sm leading-6 text-[#6a655a]">This account can help maintain the artist profile. Uploading or managing recordings requires separate catalogue authority verified by KMA.</p>}
+                      <details className="mt-7 border-y border-[#d9d3c6] py-5">
+                        <summary className="cursor-pointer text-xs uppercase tracking-[0.16em] text-[#9a7938]">Propose profile changes</summary>
+                        <p className="mt-3 max-w-2xl text-xs leading-6 text-[#777064]">Changes are reviewed by KMA before appearing publicly. Artist identity, publication status, catalogue tier and rights information cannot be changed here.</p>
+                        <form onSubmit={(event) => submitProfileEdit(event, profile)} className="mt-4 grid gap-4">
+                          <label className="text-xs uppercase tracking-wider text-[#6a655a]">Display name
+                            <input name="display_name" defaultValue={profile.display_name} required maxLength={160} className="mt-2 w-full border border-[#d9d3c6] bg-transparent px-3 py-3 text-sm normal-case tracking-normal" />
+                          </label>
+                          <label className="text-xs uppercase tracking-wider text-[#6a655a]">Biography
+                            <textarea name="biography" defaultValue={profile.biography || ""} maxLength={10000} rows={5} className="mt-2 w-full border border-[#d9d3c6] bg-transparent px-3 py-3 text-sm normal-case tracking-normal" />
+                          </label>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <label className="text-xs uppercase tracking-wider text-[#6a655a]">Country
+                              <input name="country" defaultValue={profile.country || ""} maxLength={120} className="mt-2 w-full border border-[#d9d3c6] bg-transparent px-3 py-3 text-sm normal-case tracking-normal" />
+                            </label>
+                            <label className="text-xs uppercase tracking-wider text-[#6a655a]">Region
+                              <input name="region" defaultValue={profile.region || ""} maxLength={120} className="mt-2 w-full border border-[#d9d3c6] bg-transparent px-3 py-3 text-sm normal-case tracking-normal" />
+                            </label>
+                          </div>
+                          <button className="justify-self-start bg-[#0a0a08] px-5 py-3 text-xs uppercase tracking-wider text-[#faf8f3]">Submit changes for review</button>
+                          {editMessages[profile.id] && <p role="status" className="text-sm text-[#6a655a]">{editMessages[profile.id]}</p>}
+                        </form>
+                        {profile.edit_requests?.length > 0 && <div className="mt-5 border-t border-[#e3ded4] pt-4">
+                          <p className="text-xs uppercase tracking-wider text-[#777064]">Previous submissions</p>
+                          {profile.edit_requests.map((request) => <p key={request.id} className="mt-2 text-xs text-[#6a655a]">#{request.id} · {statusLabel(request.status)}{request.review_notes ? ` · ${request.review_notes}` : ""}</p>)}
+                        </div>}
+                      </details>
                       <div className="mt-6">
                         <p className="text-xs uppercase tracking-[0.16em] text-[#777064]">Recordings visible to your access</p>
                         {profile.tracks.length === 0 ? <p className="mt-3 text-sm text-[#777064]">No recordings are attached to this profile.</p> : (
