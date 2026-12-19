@@ -46,10 +46,10 @@ module Kma
 
         if applicant.present?
           manager = artist_profile.profile_managers.find_or_initialize_by(user: applicant)
-          manager.assign_attributes(
-            relationship: "artist applicant",
-            permission_level: "profile"
-          )
+          manager.relationship = "artist applicant"
+          unless manager.permission_level == "catalogue" && manager.verified_at.present?
+            manager.permission_level = "profile"
+          end
           manager.save!
         end
       end
