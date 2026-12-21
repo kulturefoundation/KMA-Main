@@ -1,156 +1,152 @@
-import React, { useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Outlet, Navigate, useLocation, useParams } from 'react-router-dom'
-import SalesProductShow from './sales/ProductShow'
-import PagesTable from './pages/PagesTable'
-import PagesEditor from './pages/PagesEditor'
-import PagesShow from './pages/PagesShow'
-import EmailTemplateEditor from './email-templates/EmailTemplateEditor'
-import NewsletterPage from './newsletter/NewsletterPage'
+import React, { Suspense, lazy, useEffect } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom'
 import useAuthStore from '@/stores/authStore'
+import useAudioStore from '@/stores/audioStore'
 import CartSignInDialog from './cart/CartSignInDialog'
 import { useActionCable } from '../hooks/useActionCable'
-import ArticlesIndex from './articles/Index'
-import ArticleShow from './articles/Show'
 import UserMenu from './shared/UserMenu'
 import AudioPlayer from './audio_player'
-import Login from './auth/Login'
-import Register from './auth/Register'
-import ForgotPassword from './auth/ForgotPassword'
-import EditPassword from './auth/EditPassword'
-import AcceptInvitation from './users/AcceptInvitation'
-import TrackShow from './tracks/Show'
-import TrackMastering from './tracks/TrackMastering'
-import TracksIndex from './tracks/Index'
 import Home from './home/Index'
-import PlaylistsIndex from './playlists/Index'
-import PlaylistShow from './playlists/Show'
-import UserShow from './users/Show'
-import UserTracks from './users/Tracks'
-import EventShow from './events/Show'
-import EventsIndex from './events/Index'
-import EventAdmission from './events/EventAdmission'
-import EventTicketShow from './event_tickets/EventTicketShow'
-import UserPlaylists from './users/Playlists'
-import UserArticles from './users/Articles'
-import UserReposts from './users/Reposts'
-import UserArtists from './users/Artists'
-import ArtistsIndex from './artists/Index'
-import KmaArtistCatalogueIndex from './kma/KmaArtistCatalogueIndex'
-import KmaArtistCatalogueShow from './kma/KmaArtistCatalogueShow'
-import KmaArtistApplicationForm from './kma/KmaArtistApplicationForm'
-import KmaArtistWorkspace from './kma/KmaArtistWorkspace'
-import AccountConnectionForm from './artists/AccountConnectionForm'
-import UserAlbums from './users/Albums'
-import UserInsights from './users/Insights'
-import UserAbout from './users/About'
-import PodcastLayout from './podcasts/Layout'
-import PodcastsIndex from './podcasts/Index'
-import PodcastShow from './podcasts/Show'
-import UserHome from './users/Home'
-import UserProducts from './users/Products'
-// import ProductShow from './users/ProductShow'
-import ProductShow from "./products/ProductShow"
-import UserLinks from './users/Links'
-import MyArticles from './articles/MyArticles'
-import MyEvents from './events/MyEvents'
-import EditArticle from './articles/EditArticle'
-import PressKitPage from './press_kit/PressKitPage'
-import EventEdit from "./events/EventEdit"
-import EventSiteEditor from "./events/EventSiteEditor"
-import EventSitePreview from "./events/EventSitePreview"
-import Overview from "./events/sections/Overview"
-import Schedule from "./events/sections/Schedule"
-import Teams from "./events/sections/Teams"
-import Tickets from "./events/sections/Tickets"
-import Site from "./events/sections/Site"
-import EventLists from "./events/sections/EventLists"
-import Streaming from "./events/sections/Streaming"
-import Attendees from "./events/sections/Attendees"
-import Recordings from "./events/sections/Recordings"
-import Reports from "./events/sections/Reports"
-import Settings from "./events/sections/Settings"
 import { Toaster } from "@/components/ui/toaster"
 import { useToast } from '@/hooks/use-toast'
-
-import MySales from "./sales/MySales"
-import MyPurchases from "./purchases/MyPurchases"
-import MySettings from "./users/MySettings"
-import SearchView from "./search/SearchView"
-
-import ProfileForm from "./users/settings/ProfileForm"
-import EmailSettings from "./users/settings/EmailSettings"
-import NotificationSettings from "./users/settings/NotificationSettings"
-import SocialLinksSettings from "./users/settings/SocialLinksSettings"
-import PodcastSettings from "./users/settings/PodcastSettings"
-import IntegrationsSettings from "./users/settings/IntegrationsSettings"
-import StripeSettings from "./users/settings/StripeSettings"
-import TransbankSettings from "./users/settings/TransbankSettings"
-import InvitationsSettings from "./users/settings/InvitationsSettings"
-import SecuritySettings from "./users/settings/SecuritySettings"
-import RadioSettings from "./users/settings/RadioSettings"
-import RadioPage from "./users/RadioPage"
-
-import ReleasesList from "./releases/ReleasesList"
-import ReleaseForm from "./releases/ReleaseForm"
-import ReleaseEditor from "./releases/ReleaseEditor"
-import ReleasePreview from "./releases/ReleasePreview"
-import ReleasePagesPreview from "./page-preview/[id]/page"
-import AlbumPagesShow from "./albums/AlbumPagesShow"
-
-import AlbumsIndex from "./albums/Index"
-import StoreIndex from "./store/Index"
-import ProductNew from "./products/New"
-import ProductEdit from "./products/Edit"
-import StripeSellerSetupDialog from "./products/shared/StripeSellerSetupDialog"
-import GearForm from "./products/gear/Form"
-import MusicForm from "./products/music/Form"
-import MerchForm from "./products/merch/Form"
-import AccessoryForm from "./products/accessory/Form"
-import ServiceForm from "./products/service/Form"
-import { ServiceBookings } from "./ServiceBookings"
-import { ServiceBookingDetail } from "./ServiceBookings/ServiceBookingDetail"
-import { ServiceBookingProposals } from "./ServiceBookingProposals"
-import { ServiceBookingProposalDetail } from "./ServiceBookingProposals/ServiceBookingProposalDetail"
-import NewTrack from "./tracks/NewTrack"
-import CategoryView from "./store/CategoryView"
-import { InterestAlertDemo } from "./shared/alerts"
-
-import CheckoutSuccess from "./checkout/CheckoutSuccess"
-import CheckoutFailure from "./checkout/CheckoutFailure"
-import EventCheckoutSuccess from "./checkout/EventCheckoutSuccess"
-import ConversationsIndex from "./messaging/ConversationsIndex"
-import NewConversation from "./messaging/NewConversation"
-
-import CoursesAdminPage from "./courses/CoursesAdminPage"
-import CoursesIndex from "./courses/index"
-import CourseShow from "./courses/show"
-import CourseForm from "./courses/form"
-import LessonShow from "./courses/lessonShow"
-
-import SpinningVideo from "./spinning-video"
 import AppMusicLibraryLayout from "./shared/AppMusicLibraryLayout"
 import TenantThemeProvider from "./tenants/TenantThemeProvider"
-import LikedTracks from "./library/LikedTracks"
-
-
 import { Footer, ScrollRestoration, LoadingSpinner } from '@/components/shared'
-
 import { useLocaleStore } from "@/stores/locales"
 import { cn } from "@/lib/utils"
 import { rememberSignInReturnPath } from '@/lib/sign-in-return-path'
-import AdminLayout from "./admin/AdminLayout"
-import AdminDashboardPage from "./admin/AdminDashboardPage"
-import AdminEventSalesPage from "./admin/AdminEventSalesPage"
-import AdminBookingsPage from "./admin/AdminBookingsPage"
-import AdminListeningPage from "./admin/AdminListeningPage"
-import AdminResourceListPage from "./admin/AdminResourceListPage"
-import AdminResourceFormPage from "./admin/AdminResourceFormPage"
-import AdminTrackShowPage from "./admin/AdminTrackShowPage"
-import TenantOnboarding from "./tenants/TenantOnboarding"
-import TenantDashboard from "./tenants/TenantDashboard"
-import TenantSettings from "./tenants/TenantSettings"
-import TenantBilling from "./tenants/TenantBilling"
-import TenantInactive from "./tenants/TenantInactive"
+
+const SalesProductShow = lazy(() => import('./sales/ProductShow'))
+const PagesTable = lazy(() => import('./pages/PagesTable'))
+const PagesEditor = lazy(() => import('./pages/PagesEditor'))
+const PagesShow = lazy(() => import('./pages/PagesShow'))
+const EmailTemplateEditor = lazy(() => import('./email-templates/EmailTemplateEditor'))
+const NewsletterPage = lazy(() => import('./newsletter/NewsletterPage'))
+const ArticlesIndex = lazy(() => import('./articles/Index'))
+const ArticleShow = lazy(() => import('./articles/Show'))
+const Login = lazy(() => import('./auth/Login'))
+const Register = lazy(() => import('./auth/Register'))
+const ForgotPassword = lazy(() => import('./auth/ForgotPassword'))
+const EditPassword = lazy(() => import('./auth/EditPassword'))
+const AcceptInvitation = lazy(() => import('./users/AcceptInvitation'))
+const TrackShow = lazy(() => import('./tracks/Show'))
+const TrackMastering = lazy(() => import('./tracks/TrackMastering'))
+const TracksIndex = lazy(() => import('./tracks/Index'))
+const PlaylistsIndex = lazy(() => import('./playlists/Index'))
+const PlaylistShow = lazy(() => import('./playlists/Show'))
+const UserShow = lazy(() => import('./users/Show'))
+const UserTracks = lazy(() => import('./users/Tracks'))
+const EventShow = lazy(() => import('./events/Show'))
+const EventsIndex = lazy(() => import('./events/Index'))
+const EventAdmission = lazy(() => import('./events/EventAdmission'))
+const EventTicketShow = lazy(() => import('./event_tickets/EventTicketShow'))
+const UserPlaylists = lazy(() => import('./users/Playlists'))
+const UserArticles = lazy(() => import('./users/Articles'))
+const UserReposts = lazy(() => import('./users/Reposts'))
+const UserArtists = lazy(() => import('./users/Artists'))
+const ArtistsIndex = lazy(() => import('./artists/Index'))
+const KmaArtistCatalogueIndex = lazy(() => import('./kma/KmaArtistCatalogueIndex'))
+const KmaArtistCatalogueShow = lazy(() => import('./kma/KmaArtistCatalogueShow'))
+const KmaArtistApplicationForm = lazy(() => import('./kma/KmaArtistApplicationForm'))
+const KmaArtistWorkspace = lazy(() => import('./kma/KmaArtistWorkspace'))
+const KmaEditorialAdmin = lazy(() => import('./kma/KmaEditorialAdmin'))
+const KmaLegacyIndex = lazy(() => import('./kma/KmaLegacyIndex'))
+const KmaStoriesIndex = lazy(() => import('./kma/KmaStoriesIndex'))
+const KmaStoryShow = lazy(() => import('./kma/KmaStoryShow'))
+const KmaAboutPage = lazy(() => import('./kma/KmaAboutPage'))
+const AccountConnectionForm = lazy(() => import('./artists/AccountConnectionForm'))
+const UserAlbums = lazy(() => import('./users/Albums'))
+const UserInsights = lazy(() => import('./users/Insights'))
+const UserAbout = lazy(() => import('./users/About'))
+const PodcastLayout = lazy(() => import('./podcasts/Layout'))
+const PodcastsIndex = lazy(() => import('./podcasts/Index'))
+const PodcastShow = lazy(() => import('./podcasts/Show'))
+const UserHome = lazy(() => import('./users/Home'))
+const UserProducts = lazy(() => import('./users/Products'))
+const ProductShow = lazy(() => import('./products/ProductShow'))
+const UserLinks = lazy(() => import('./users/Links'))
+const MyArticles = lazy(() => import('./articles/MyArticles'))
+const MyEvents = lazy(() => import('./events/MyEvents'))
+const EditArticle = lazy(() => import('./articles/EditArticle'))
+const PressKitPage = lazy(() => import('./press_kit/PressKitPage'))
+const EventEdit = lazy(() => import('./events/EventEdit'))
+const EventSiteEditor = lazy(() => import('./events/EventSiteEditor'))
+const EventSitePreview = lazy(() => import('./events/EventSitePreview'))
+const Overview = lazy(() => import('./events/sections/Overview'))
+const Schedule = lazy(() => import('./events/sections/Schedule'))
+const Teams = lazy(() => import('./events/sections/Teams'))
+const Tickets = lazy(() => import('./events/sections/Tickets'))
+const Site = lazy(() => import('./events/sections/Site'))
+const EventLists = lazy(() => import('./events/sections/EventLists'))
+const Streaming = lazy(() => import('./events/sections/Streaming'))
+const Attendees = lazy(() => import('./events/sections/Attendees'))
+const Recordings = lazy(() => import('./events/sections/Recordings'))
+const Reports = lazy(() => import('./events/sections/Reports'))
+const Settings = lazy(() => import('./events/sections/Settings'))
+const MySales = lazy(() => import('./sales/MySales'))
+const MyPurchases = lazy(() => import('./purchases/MyPurchases'))
+const MySettings = lazy(() => import('./users/MySettings'))
+const SearchView = lazy(() => import('./search/SearchView'))
+const ProfileForm = lazy(() => import('./users/settings/ProfileForm'))
+const EmailSettings = lazy(() => import('./users/settings/EmailSettings'))
+const NotificationSettings = lazy(() => import('./users/settings/NotificationSettings'))
+const SocialLinksSettings = lazy(() => import('./users/settings/SocialLinksSettings'))
+const PodcastSettings = lazy(() => import('./users/settings/PodcastSettings'))
+const IntegrationsSettings = lazy(() => import('./users/settings/IntegrationsSettings'))
+const StripeSettings = lazy(() => import('./users/settings/StripeSettings'))
+const TransbankSettings = lazy(() => import('./users/settings/TransbankSettings'))
+const InvitationsSettings = lazy(() => import('./users/settings/InvitationsSettings'))
+const SecuritySettings = lazy(() => import('./users/settings/SecuritySettings'))
+const RadioSettings = lazy(() => import('./users/settings/RadioSettings'))
+const RadioPage = lazy(() => import('./users/RadioPage'))
+const ReleasesList = lazy(() => import('./releases/ReleasesList'))
+const ReleaseForm = lazy(() => import('./releases/ReleaseForm'))
+const ReleaseEditor = lazy(() => import('./releases/ReleaseEditor'))
+const ReleasePreview = lazy(() => import('./releases/ReleasePreview'))
+const ReleasePagesPreview = lazy(() => import('./page-preview/[id]/page'))
+const AlbumPagesShow = lazy(() => import('./albums/AlbumPagesShow'))
+const AlbumsIndex = lazy(() => import('./albums/Index'))
+const StoreIndex = lazy(() => import('./store/Index'))
+const ProductNew = lazy(() => import('./products/New'))
+const ProductEdit = lazy(() => import('./products/Edit'))
+const StripeSellerSetupDialog = lazy(() => import('./products/shared/StripeSellerSetupDialog'))
+const GearForm = lazy(() => import('./products/gear/Form'))
+const MusicForm = lazy(() => import('./products/music/Form'))
+const MerchForm = lazy(() => import('./products/merch/Form'))
+const AccessoryForm = lazy(() => import('./products/accessory/Form'))
+const ServiceForm = lazy(() => import('./products/service/Form'))
+const ServiceBookings = lazy(() => import('./ServiceBookings').then((m) => ({ default: m.ServiceBookings })))
+const ServiceBookingDetail = lazy(() => import('./ServiceBookings/ServiceBookingDetail').then((m) => ({ default: m.ServiceBookingDetail })))
+const ServiceBookingProposals = lazy(() => import('./ServiceBookingProposals').then((m) => ({ default: m.ServiceBookingProposals })))
+const ServiceBookingProposalDetail = lazy(() => import('./ServiceBookingProposals/ServiceBookingProposalDetail').then((m) => ({ default: m.ServiceBookingProposalDetail })))
+const NewTrack = lazy(() => import('./tracks/NewTrack'))
+const CategoryView = lazy(() => import('./store/CategoryView'))
+const InterestAlertDemo = lazy(() => import('./shared/alerts').then((m) => ({ default: m.InterestAlertDemo })))
+const CheckoutSuccess = lazy(() => import('./checkout/CheckoutSuccess'))
+const CheckoutFailure = lazy(() => import('./checkout/CheckoutFailure'))
+const EventCheckoutSuccess = lazy(() => import('./checkout/EventCheckoutSuccess'))
+const ConversationsIndex = lazy(() => import('./messaging/ConversationsIndex'))
+const NewConversation = lazy(() => import('./messaging/NewConversation'))
+const CoursesAdminPage = lazy(() => import('./courses/CoursesAdminPage'))
+const CoursesIndex = lazy(() => import('./courses/index'))
+const CourseShow = lazy(() => import('./courses/show'))
+const CourseForm = lazy(() => import('./courses/form'))
+const LessonShow = lazy(() => import('./courses/lessonShow'))
+const SpinningVideo = lazy(() => import('./spinning-video'))
+const LikedTracks = lazy(() => import('./library/LikedTracks'))
+const AdminLayout = lazy(() => import('./admin/AdminLayout'))
+const AdminDashboardPage = lazy(() => import('./admin/AdminDashboardPage'))
+const AdminEventSalesPage = lazy(() => import('./admin/AdminEventSalesPage'))
+const AdminBookingsPage = lazy(() => import('./admin/AdminBookingsPage'))
+const AdminListeningPage = lazy(() => import('./admin/AdminListeningPage'))
+const AdminResourceListPage = lazy(() => import('./admin/AdminResourceListPage'))
+const AdminResourceFormPage = lazy(() => import('./admin/AdminResourceFormPage'))
+const AdminTrackShowPage = lazy(() => import('./admin/AdminTrackShowPage'))
+const TenantOnboarding = lazy(() => import('./tenants/TenantOnboarding'))
+const TenantDashboard = lazy(() => import('./tenants/TenantDashboard'))
+const TenantSettings = lazy(() => import('./tenants/TenantSettings'))
+const TenantBilling = lazy(() => import('./tenants/TenantBilling'))
+const TenantInactive = lazy(() => import('./tenants/TenantInactive'))
 
 function RequireAuth({ children }) {
   const { currentUser, loading: currentUserLoading } = useAuthStore()
@@ -205,6 +201,14 @@ function RequireMasteringAccess({ children }) {
   return children
 }
 
+function isEditorialUser(user) {
+  if (!user) return false
+  return Boolean(
+    user.is_admin ||
+      ["owner", "admin", "editor", "archivist"].includes(user.role)
+  )
+}
+
 function RequireAdmin({ children }) {
   const { currentUser, loading: currentUserLoading } = useAuthStore()
   const location = useLocation()
@@ -215,6 +219,30 @@ function RequireAdmin({ children }) {
 
   if (!currentUser) {
     return <Navigate to="/users/sign_in" state={{ from: location }} replace />
+  }
+
+  if (!isEditorialUser(currentUser)) {
+    return (
+      <main className="min-h-screen bg-[#faf8f3] px-6 py-24 text-[#0a0a08]">
+        <div className="mx-auto max-w-xl border border-[#d9d3c6] bg-white p-10">
+          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#9a7938]">
+            Authorisation Required
+          </p>
+          <h1 className="mt-4 font-serif text-4xl">Editorial access restricted</h1>
+          <p className="mt-4 text-sm leading-6 text-[#5e5a50]">
+            Your account ({currentUser.email}) does not have KMA editorial or catalogue administrator permissions. Signing in alone does not grant publishing access.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <a href="/" className="bg-[#0a0a08] px-5 py-2.5 text-xs uppercase tracking-[0.16em] text-[#faf8f3]">
+              Return Home
+            </a>
+            <a href="/artist-workspace" className="border border-[#d9d3c6] px-5 py-2.5 text-xs uppercase tracking-[0.16em] text-[#4f4b43]">
+              Artist Workspace
+            </a>
+          </div>
+        </div>
+      </main>
+    )
   }
 
   return children
@@ -253,8 +281,47 @@ function LegacyPagesEditorRedirect() {
   return <Navigate to={`/admin/pages/${id}/edit`} replace />
 }
 
+function UploadsDisabledNotice() {
+  return (
+    <main className="min-h-[70vh] bg-[#faf8f3] px-6 py-20 text-[#0a0a08]">
+      <div className="mx-auto max-w-2xl border border-[#d9d3c6] bg-white p-10">
+        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#9a7938]">
+          Curated Catalogue Policy
+        </p>
+        <h1 className="mt-4 font-serif text-4xl leading-tight">
+          Public music uploads are disabled
+        </h1>
+        <p className="mt-4 text-sm leading-7 text-[#5e5a50]">
+          Kulture Media Africa manages all audio ingestion, metadata verification, rights clearance, and publishing through its editorial catalogue desk. Artists and estates do not upload tracks directly to the public catalogue.
+        </p>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <a
+            href="/artists/apply"
+            className="bg-[#0a0a08] px-5 py-2.5 text-xs font-medium uppercase tracking-[0.16em] text-[#faf8f3]"
+          >
+            Apply as an Artist
+          </a>
+          <a
+            href="/artist-workspace"
+            className="border border-[#d9d3c6] px-5 py-2.5 text-xs font-medium uppercase tracking-[0.16em] text-[#4f4b43]"
+          >
+            Artist Workspace
+          </a>
+          <a
+            href="/artists"
+            className="border border-[#d9d3c6] px-5 py-2.5 text-xs font-medium uppercase tracking-[0.16em] text-[#4f4b43]"
+          >
+            Browse Catalogue
+          </a>
+        </div>
+      </div>
+    </main>
+  )
+}
+
 function AppContent() {
   const { currentUser } = useAuthStore()
+  const currentTrackId = useAudioStore((state) => state.currentTrackId)
   const { subscribe, unsubscribe, subscription } = useActionCable()
   const { toast } = useToast()
   const { currentLocale } = useLocaleStore()
@@ -365,20 +432,9 @@ function AppContent() {
     !location.pathname.includes("page-builder")
 
   const routes = (
+    <Suspense fallback={<LoadingSpinner />}>
     <Routes>
-      <Route path="/admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
-        <Route index element={<Navigate to="commerce" replace />} />
-        <Route path="commerce" element={<AdminDashboardPage />} />
-        <Route path="listening" element={<AdminListeningPage />} />
-        <Route path="event-sales" element={<AdminEventSalesPage />} />
-        <Route path="bookings" element={<AdminBookingsPage />} />
-        <Route path="pages" element={<PagesTable />} />
-        <Route path="pages/:id/edit" element={<PagesEditor />} />
-        <Route path=":resourceKey" element={<AdminResourceListPage />} />
-        <Route path=":resourceKey/new" element={<AdminResourceFormPage createMode={true} />} />
-        <Route path="tracks/:id" element={<AdminTrackShowPage />} />
-        <Route path=":resourceKey/:id" element={<AdminResourceFormPage />} />
-      </Route>
+      <Route path="/admin/*" element={<RequireAdmin><KmaEditorialAdmin /></RequireAdmin>} />
 
       <Route path="/pages" element={<RequireAdmin><LegacyPagesIndexRedirect /></RequireAdmin>} />
       <Route path="/pages/:id/edit" element={<RequireAdmin><LegacyPagesEditorRedirect /></RequireAdmin>} />
@@ -452,22 +508,26 @@ function AppContent() {
       <Route path="/turn" element={<SpinningVideo />} />
       <Route path="/tracks" element={<TracksIndex />} />
       <Route path="/dj-sets" element={<TracksIndex mode="dj_sets" endpoint="/dj-sets.json" showSupplemental={false} />} />
-      <Route path="/tracks/new" element={<NewTrack />} />
-      <Route path="/tracks/:slug/masterings" element={<RequireMasteringAccess><TrackMastering /></RequireMasteringAccess>} />
-      <Route path="/tracks/:slug/masterings/new" element={<RequireMasteringAccess><TrackMastering /></RequireMasteringAccess>} />
-      <Route path="/tracks/:slug/masterings/:masterId" element={<RequireMasteringAccess><TrackMastering /></RequireMasteringAccess>} />
+      <Route path="/tracks/new" element={<UploadsDisabledNotice />} />
+      <Route path="/tracks/:slug/masterings" element={<UploadsDisabledNotice />} />
+      <Route path="/tracks/:slug/masterings/new" element={<UploadsDisabledNotice />} />
+      <Route path="/tracks/:slug/masterings/:masterId" element={<UploadsDisabledNotice />} />
       <Route path="/tracks/:slug" element={<TrackShow />} />
       <Route path="/playlists" element={<PlaylistsIndex />} />
       <Route path="/playlists/:slug" element={<PlaylistShow />} />
       <Route path="/releases" element={<ReleasesList />} />
-      <Route path="/releases/new" element={<ReleaseForm />} />
-      <Route path="/releases/:id/edit" element={<ReleaseForm />} />
-      <Route path="/releases/:id/editor" key="release-editor" element={<RequireAuth><ReleaseEditor key={"release-editor"} /></RequireAuth>} />
+      <Route path="/releases/new" element={<UploadsDisabledNotice />} />
+      <Route path="/releases/:id/edit" element={<UploadsDisabledNotice />} />
+      <Route path="/releases/:id/editor" key="release-editor" element={<UploadsDisabledNotice />} />
 
       <Route path="/releases/:id/preview" element={<ReleasePagesPreview />} />
       <Route path="/releases/:id/preview/:pageId" element={<ReleasePagesPreview />} />
       <Route path="/releases/:id" element={<ReleasePreview />} />
       <Route path="/albums" element={<AlbumsIndex />} />
+      <Route path="/legacy" element={<KmaLegacyIndex />} />
+      <Route path="/stories" element={<KmaStoriesIndex />} />
+      <Route path="/stories/:slug" element={<KmaStoryShow />} />
+      <Route path="/about" element={<KmaAboutPage />} />
       <Route path="/artist-workspace" element={<RequireAuth><KmaArtistWorkspace /></RequireAuth>} />
       <Route path="/artists" element={<KmaArtistCatalogueIndex />} />
       <Route path="/artists/apply" element={<KmaArtistApplicationForm />} />
@@ -538,13 +598,21 @@ function AppContent() {
         <Route path="products/:slug" element={<ProductShow />} />
       </Route>
     </Routes>
+    </Suspense>
   )
 
+  const showAudioPlayer =
+    Boolean(currentTrackId) &&
+    !isAdminRoute &&
+    !isAdmissionRoute &&
+    !isImmersiveStorefrontRoute
+  const useLibraryShell = shouldShowMusicLibraryLayout && (Boolean(currentUser) || Boolean(currentTrackId))
+
   return (
-    <>
+    <div className="min-h-screen bg-[#faf8f3] text-[#0a0a08] dark:bg-[#0a0a08] dark:text-[#faf8f3]">
       {!isAdminRoute && !isAdmissionRoute && !isImmersiveStorefrontRoute && <UserMenu />}
-      <div className={cn(!isAdminRoute && !isAdmissionRoute && !isImmersiveStorefrontRoute && "pb-24", shouldShowMusicLibraryLayout && "px-4 py-4 sm:px-6 lg:px-8")}>
-        {shouldShowMusicLibraryLayout ? (
+      <div className={cn(showAudioPlayer && "pb-24", useLibraryShell && "px-4 py-4 sm:px-6 lg:px-8")}>
+        {useLibraryShell ? (
           <AppMusicLibraryLayout>{routes}</AppMusicLibraryLayout>
         ) : (
           routes
@@ -553,7 +621,7 @@ function AppContent() {
 
       <CartSignInDialog />
       <Toaster />
-      {!isAdminRoute && !isAdmissionRoute && !isImmersiveStorefrontRoute && <AudioPlayer />}
+      {showAudioPlayer && <AudioPlayer />}
 
       {
         !isAdminRoute &&
@@ -572,7 +640,7 @@ function AppContent() {
           <Footer />
         )
       }
-    </>
+    </div>
   )
 }
 

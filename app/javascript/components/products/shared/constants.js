@@ -54,9 +54,9 @@ export const MUSIC_FORMATS = [
 ]
 
 export const FORMAT_ICONS = {
-  vinyl: <Disc className="h-4 w-4" />,
-  cassette: <Music className="h-4 w-4" />,
-  cd: <Disc className="h-4 w-4" />
+  vinyl: React.createElement(Disc, { className: "h-4 w-4" }),
+  cassette: React.createElement(Music, { className: "h-4 w-4" }),
+  cd: React.createElement(Disc, { className: "h-4 w-4" })
 }
 
 export const FORMAT_LABELS = {
@@ -174,11 +174,11 @@ export function buildProductCurrencyOptions(selectedCurrencies = []) {
 }
 
 export const CATEGORY_ICONS = {
-  't-shirts': <Shirt className="h-4 w-4" />,
-  'hoodies': <Shirt className="h-4 w-4" />,
-  'mugs': <Coffee className="h-4 w-4" />,
-  'stickers': <Sticker className="h-4 w-4" />,
-  'other': <Package className="h-4 w-4" />
+  't-shirts': React.createElement(Shirt, { className: "h-4 w-4" }),
+  'hoodies': React.createElement(Shirt, { className: "h-4 w-4" }),
+  'mugs': React.createElement(Coffee, { className: "h-4 w-4" }),
+  'stickers': React.createElement(Sticker, { className: "h-4 w-4" }),
+  'other': React.createElement(Package, { className: "h-4 w-4" })
 }
 
 export const CATEGORY_LABELS = {
@@ -198,11 +198,11 @@ export const ACCESSORY_CATEGORIES = [
 ]
 
 export const ACCESORY_ICONS = {
-  'accessories': <Wrench className="h-4 w-4" />,
-  'cables': <Cable className="h-4 w-4" />,
-  'cases': <Box className="h-4 w-4" />,
-  'stands': <Layers className="h-4 w-4" />,
-  'other': <Package className="h-4 w-4" />
+  'accessories': React.createElement(Wrench, { className: "h-4 w-4" }),
+  'cables': React.createElement(Cable, { className: "h-4 w-4" }),
+  'cases': React.createElement(Box, { className: "h-4 w-4" }),
+  'stands': React.createElement(Layers, { className: "h-4 w-4" }),
+  'other': React.createElement(Package, { className: "h-4 w-4" })
 }
 
 export const ACCESSORY_LABELS = {

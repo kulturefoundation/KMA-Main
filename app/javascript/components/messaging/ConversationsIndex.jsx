@@ -6,7 +6,7 @@ import Conversation from './Conversation'
 import NewConversation from './NewConversation'
 import useAuthStore from '@/stores/authStore'
 import I18n from '@/stores/locales'
-import { useParams } from "react-router"
+import { useParams } from "react-router-dom"
 
 const ConversationsIndex = () => {
   const [selectedConversationId, setSelectedConversationId] = useState(null)

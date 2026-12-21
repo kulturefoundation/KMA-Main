@@ -1,6 +1,42 @@
 import { create } from 'zustand'
 import { get as apiGet, destroy } from '@rails/request.js'
 
+const SESSION_TOKEN_KEY = 'kma-session-token'
+let inMemorySessionToken = null
+
+export function getSessionToken() {
+  if (inMemorySessionToken) return inMemorySessionToken
+  try {
+    const stored = window.localStorage.getItem(SESSION_TOKEN_KEY) || null
+    inMemorySessionToken = stored
+    return stored
+  } catch {
+    return inMemorySessionToken
+  }
+}
+
+export function setSessionToken(token) {
+  inMemorySessionToken = token || null
+  try {
+    if (token) window.localStorage.setItem(SESSION_TOKEN_KEY, token)
+    else window.localStorage.removeItem(SESSION_TOKEN_KEY)
+  } catch {
+    // Storage may be restricted; in-memory token and cookie auth still apply.
+  }
+}
+
+export function clearSessionToken() {
+  setSessionToken(null)
+}
+
+export function authHeaders(extra = {}) {
+  const token = getSessionToken()
+  return {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra,
+  }
+}
+
 let authRequestId = 0
 
 const useAuthStore = create((set, get) => ({
@@ -20,13 +56,17 @@ const useAuthStore = create((set, get) => ({
     
     try {
       set({ loading: true })
-      const response = await apiGet('/api/v1/me.json')
+      const response = await apiGet('/api/v1/me.json', {
+        headers: authHeaders(),
+      })
 
       if (requestId !== authRequestId) return
       
       if (response.ok) {
-
         const data = await response.json
+        if (!data.current_user && getSessionToken()) {
+          clearSessionToken()
+        }
         
         set({ 
           currentUser: data.current_user,
@@ -69,25 +109,27 @@ const useAuthStore = create((set, get) => ({
     authRequestId += 1
 
     try {
-      const response = await destroy('/users/sign_out.json')
+      const response = await destroy('/users/sign_out.json', {
+        headers: authHeaders(),
+      })
 
       if (response.ok) {
-        set({ 
-          currentUser: null,
-          labelUser: null,
-          cartItemCount: 0,
-          unreadMessagesCount: 0,
-          loading: false,
-          error: null
-        })
-
         const newCsrfToken = response.headers.get("X-CSRF-Token");
         if (newCsrfToken) {
           get().updateCsrfToken(newCsrfToken);
         }
       }
     } catch (error) {
-      set({ loading: false, error: error.message })
+      set({ error: error.message })
+    } finally {
+      clearSessionToken()
+      set({ 
+        currentUser: null,
+        labelUser: null,
+        cartItemCount: 0,
+        unreadMessagesCount: 0,
+        loading: false,
+      })
     }
   },
 
@@ -111,6 +153,12 @@ const useAuthStore = create((set, get) => ({
     set((state) => ({ 
       unreadMessagesCount: Math.max(0, state.unreadMessagesCount - 1) 
     }))
+  },
+
+  setSession: (user, token) => {
+    authRequestId += 1
+    if (token) setSessionToken(token)
+    set({ currentUser: user || null, loading: false, error: null })
   },
 
   setCurrentUser: (user) => {

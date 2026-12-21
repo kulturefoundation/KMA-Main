@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import useCartStore from '@/stores/cartStore'
+import useAuthStore from '@/stores/authStore'
 import { useToast } from "@/hooks/use-toast"
 import I18n from '@/stores/locales'
 
@@ -31,6 +32,7 @@ const itemImageSrc = (item) => {
 }
 
 export function CartIndicator() {
+  const currentUser = useAuthStore((state) => state.currentUser)
   const { cart, loading, error, fetchCart, clearError, openOnAdd, clearOpenOnAdd } = useCartStore()
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
@@ -46,8 +48,9 @@ export function CartIndicator() {
   const deliveryUnavailable = cart?.requires_pickup && !cart?.pickup_available
 
   useEffect(() => {
+    if (!currentUser) return
     fetchCart()
-  }, [fetchCart])
+  }, [currentUser, fetchCart])
 
   useEffect(() => {
     if (error) {

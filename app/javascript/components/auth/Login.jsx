@@ -1,69 +1,74 @@
-import React, { useState } from 'react'
-import { useForm } from 'react-hook-form'
-import { useLocation, useNavigate, Link } from 'react-router-dom'
-import { useToast } from '@/hooks/use-toast'
-import { post } from '@rails/request.js'
-import useAuthStore from '@/stores/authStore'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Mail, Lock, LogIn, ArrowRight } from 'lucide-react'
-import { GoogleIcon, DiscordIcon } from './SocialIcons'
-import I18n from '@/stores/locales'
-import { clearSignInReturnPath, safeSignInReturnPath, signInReturnPath } from '@/lib/sign-in-return-path'
+import React, { useState } from "react"
+import { useForm } from "react-hook-form"
+import { useLocation, useNavigate, Link } from "react-router-dom"
+import { useToast } from "@/hooks/use-toast"
+import { post } from "@rails/request.js"
+import useAuthStore from "@/stores/authStore"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Mail, Lock, LogIn } from "lucide-react"
+import {
+  clearSignInReturnPath,
+  safeSignInReturnPath,
+  signInReturnPath,
+} from "@/lib/sign-in-return-path"
 
 export default function Login() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
   const returnPath = signInReturnPath(location)
-  const returnQuery = returnPath === '/' ? '' : `?return_to=${encodeURIComponent(returnPath)}`
   const { toast } = useToast()
-  const { initAuth, updateCsrfToken } = useAuthStore()
-  const { register, handleSubmit, formState: { errors } } = useForm()
+  const { setSession, updateCsrfToken } = useAuthStore()
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm()
 
   const onSubmit = async (data) => {
     setIsSubmitting(true)
     try {
-      const response = await post('/users/sign_in', {
-        responseKind: 'json',
+      const response = await post("/users/sign_in", {
+        responseKind: "json",
         body: JSON.stringify({
-          return_to: returnPath === '/' ? undefined : returnPath,
+          return_to: returnPath === "/" ? undefined : returnPath,
           user: {
             email: data.email,
-            password: data.password
-          }
-        })
+            password: data.password,
+          },
+        }),
       })
 
       const newCsrfToken = response.headers.get("X-CSRF-Token")
-
-      if (newCsrfToken) {
-        updateCsrfToken(newCsrfToken)
-      }
+      if (newCsrfToken) updateCsrfToken(newCsrfToken)
 
       if (response.ok) {
         const result = await response.json
-        await initAuth()
+        setSession(result.user, result.session_token)
         toast({
-          title: I18n.t('sessions.toast.success.title'),
-          description: I18n.t('sessions.toast.success.message')
+          title: "Signed in",
+          description: "Welcome back to Kulture Media Africa.",
         })
         clearSignInReturnPath()
-        navigate(safeSignInReturnPath(result.redirect_to) || returnPath, { replace: true })
+        const target =
+          safeSignInReturnPath(result.redirect_to) ||
+          safeSignInReturnPath(returnPath) ||
+          (result.user?.is_admin ? "/admin" : "/")
+        navigate(target, { replace: true })
       } else {
         toast({
-          title: I18n.t('sessions.toast.error.title'),
-          description: I18n.t('sessions.toast.error.invalid_credentials'),
-          variant: 'destructive'
+          title: "Sign-in failed",
+          description: "Invalid email or password.",
+          variant: "destructive",
         })
       }
-    } catch (error) {
+    } catch {
       toast({
-        title: I18n.t('sessions.toast.error.title'),
-        description: I18n.t('sessions.toast.error.generic'),
-        variant: 'destructive'
+        title: "Sign-in failed",
+        description: "Unable to sign in right now. Please try again.",
+        variant: "destructive",
       })
     } finally {
       setIsSubmitting(false)
@@ -71,188 +76,89 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-violet-500 via-purple-500 to-indigo-500">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md"
-      >
-        <div className="bg-card/95 backdrop-blur-lg shadow-xl rounded-xl p-8">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.2 }}
-            className="text-center mb-8"
-          >
-            <h1 className="text-3xl font-bold mb-2">{I18n.t('sessions.title')}</h1>
-            <p className="text-muted-foreground">{I18n.t('sessions.subtitle')}</p>
-          </motion.div>
+    <main className="min-h-[80vh] flex items-center justify-center bg-[#faf8f3] px-5 py-16 text-[#0a0a08]">
+      <div className="w-full max-w-md border border-[#d9d3c6] bg-white p-8 sm:p-10">
+        <div className="flex items-center gap-3">
+          <img
+            src="/logo.png"
+            alt="Kulture Media Africa"
+            className="h-10 w-10 rounded-md bg-[#0a0a08] object-contain p-0.5"
+          />
+          <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#9a7938]">
+            Kulture Media Africa
+          </p>
+        </div>
+        <h1 className="mt-4 font-serif text-4xl leading-tight">Sign in</h1>
+        <p className="mt-2 text-sm leading-6 text-[#5e5a50]">
+          Access your listener library, artist workspace, or the editorial Catalogue Desk.
+        </p>
 
-          <div className="space-y-6">
-            <form id="sign-in-form" onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-              <motion.div
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.3 }}
-              >
-                <Label htmlFor="email">{I18n.t('sessions.email.label')}</Label>
-                <div className="relative mt-2">
-                  <Input
-                    id="email"
-                    type="email"
-                    className="pl-10"
-                    {...register('email', {
-                      required: I18n.t('sessions.email.required'),
-                      pattern: {
-                        value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
-                        message: I18n.t('sessions.email.invalid')
-                      }
-                    })}
-                  />
-                  <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                </div>
-                {errors.email && (
-                  <motion.p
-                    initial={{ opacity: 0, y: -10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="text-sm text-destructive mt-2"
-                  >
-                    {errors.email.message}
-                  </motion.p>
-                )}
-              </motion.div>
-
-              <motion.div
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.4 }}
-              >
-                <Label htmlFor="password">{I18n.t('sessions.password.label')}</Label>
-                <div className="relative mt-2">
-                  <Input
-                    id="password"
-                    type="password"
-                    className="pl-10"
-                    {...register('password', {
-                      required: I18n.t('sessions.password.required')
-                    })}
-                  />
-                  <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                </div>
-                {errors.password && (
-                  <motion.p
-                    initial={{ opacity: 0, y: -10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="text-sm text-destructive mt-2"
-                  >
-                    {errors.password.message}
-                  </motion.p>
-                )}
-              </motion.div>
-
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.5 }}
-                className="flex items-center justify-between"
-              >
-                <Link
-                  to="/forgot-password"
-                  className="text-sm text-primary hover:underline"
-                >
-                  {I18n.t('sessions.forgot_pass')}
-                </Link>
-              </motion.div>
-
-            </form>
-
-            <div className="relative my-8">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-muted" />
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-2 bg-card text-muted-foreground">
-                  {I18n.t('sessions.or_continue_with')}
-                </span>
-              </div>
+        <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-5">
+          <div>
+            <Label htmlFor="email" className="text-xs uppercase tracking-[0.14em] text-[#5e5a50]">
+              Email address
+            </Label>
+            <div className="relative mt-2">
+              <Input
+                id="email"
+                type="email"
+                autoComplete="email"
+                className="rounded-none border-[#d9d3c6] pl-10 text-[#0a0a08] focus-visible:ring-[#9a7938]"
+                {...register("email", {
+                  required: "Email address is required.",
+                  pattern: {
+                    value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
+                    message: "Enter a valid email address.",
+                  },
+                })}
+              />
+              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8d8575]" />
             </div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.6 }}
-              className="grid gap-4"
-            >
-              <form action={`/users/oauth/google_oauth2${returnQuery}`} method="post" className="contents">
-                <input type="hidden" name="authenticity_token" value={document.querySelector('meta[name="csrf-token"]')?.content} />
-                <Button
-                  type="submit"
-                  variant="outline"
-                  className="w-full flex items-center justify-center gap-2 hover:bg-muted/50 transition-colors"
-                >
-                  <GoogleIcon />
-                  <span>{I18n.t('sessions.google')}</span>
-                  <ArrowRight className="w-4 h-4 ml-auto" />
-                </Button>
-              </form>
-
-              <form action={`/users/oauth/discord${returnQuery}`} method="post" className="contents">
-                <input type="hidden" name="authenticity_token" value={document.querySelector('meta[name="csrf-token"]')?.content} />
-                <Button
-                  type="submit"
-                  variant="outline"
-                  className="w-full flex items-center justify-center gap-2 hover:bg-muted/50 transition-colors"
-                >
-                  <DiscordIcon />
-                  <span>{I18n.t('sessions.discord')}</span>
-                  <ArrowRight className="w-4 h-4 ml-auto" />
-                </Button>
-              </form>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.7 }}
-            >
-              <Button
-                type="submit"
-                form="sign-in-form"
-                disabled={isSubmitting}
-                className="w-full flex items-center justify-center gap-2"
-              >
-                {isSubmitting ? (
-                  <>
-                    <motion.div
-                      animate={{ rotate: 360 }}
-                      transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                      className="w-4 h-4 border-2 border-white border-t-transparent rounded-full"
-                    />
-                    {I18n.t('sessions.signing_in')}
-                  </>
-                ) : (
-                  <>
-                    <LogIn className="w-4 h-4" />
-                    {I18n.t('sessions.sign_in')}
-                  </>
-                )}
-              </Button>
-            </motion.div>
+            {errors.email && (
+              <p className="mt-1.5 text-xs text-red-700">{errors.email.message}</p>
+            )}
           </div>
 
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.7 }}
-            className="text-center text-sm mt-6"
+          <div>
+            <Label htmlFor="password" className="text-xs uppercase tracking-[0.14em] text-[#5e5a50]">
+              Password
+            </Label>
+            <div className="relative mt-2">
+              <Input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                className="rounded-none border-[#d9d3c6] pl-10 text-[#0a0a08] focus-visible:ring-[#9a7938]"
+                {...register("password", {
+                  required: "Password is required.",
+                })}
+              />
+              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8d8575]" />
+            </div>
+            {errors.password && (
+              <p className="mt-1.5 text-xs text-red-700">{errors.password.message}</p>
+            )}
+          </div>
+
+          <Button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full rounded-none bg-[#0a0a08] py-5 text-xs font-medium uppercase tracking-[0.18em] text-[#faf8f3] hover:bg-[#9a7938]"
           >
-            {I18n.t('sessions.no_account')}{' '}
-            <Link to="/users/sign_up" className="text-primary hover:underline">
-              {I18n.t('sessions.register_link')}
-            </Link>
-          </motion.p>
+            <LogIn className="mr-2 h-4 w-4" />
+            {isSubmitting ? "Signing in…" : "Sign in"}
+          </Button>
+        </form>
+
+        <div className="mt-6 flex items-center justify-between border-t border-[#d9d3c6] pt-5 text-xs text-[#6a655a]">
+          <Link to="/forgot-password" className="hover:text-[#0a0a08] hover:underline">
+            Forgot password?
+          </Link>
+          <Link to="/users/sign_up" className="text-[#9a7938] hover:underline">
+            Create an account
+          </Link>
         </div>
-      </motion.div>
-    </div>
+      </div>
+    </main>
   )
 }

@@ -182,7 +182,7 @@ const useAudioStore = create(
       }
     }),
     {
-      name: 'rau-ror-storage',
+      name: 'kma-audio-storage',
       getStorage: () => localStorage,
       partialize: (state) => extractPersistedAudioState(state),
       merge: (persistedState, currentState) => ({

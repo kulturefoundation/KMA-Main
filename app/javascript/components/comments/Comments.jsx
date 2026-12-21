@@ -14,7 +14,7 @@ export function Comments({ resourceType, resourceId }) {
   const [page, setPage] = useState(1)
   const [meta, setMeta] = useState(null)
   const { toast } = useToast()
-  const { isAuthenticated, currentUser } = useAuthStore()
+  const { currentUser } = useAuthStore()
 
   const fetchComments = async () => {
     setLoading(true)
@@ -22,12 +22,13 @@ export function Comments({ resourceType, resourceId }) {
       const response = await get(`/${resourceType}s/${resourceId}/comments.json?page=${page}`)
       if (response.ok) {
         const data = await response.json
+        const nextComments = Array.isArray(data?.comments) ? data.comments : []
         if (page === 1) {
-          setComments(data.comments)
+          setComments(nextComments)
         } else {
-          setComments(prev => [...prev, ...data.comments])
+          setComments(prev => [...(Array.isArray(prev) ? prev : []), ...nextComments])
         }
-        setMeta(data.meta)
+        setMeta(data?.meta ?? null)
       }
     } catch (error) {
       console.error("Error fetching comments:", error)
@@ -55,7 +56,9 @@ export function Comments({ resourceType, resourceId }) {
 
       if (response.ok) {
         const data = await response.json
-        setComments(prev => [data.comment, ...prev])
+        if (data?.comment) {
+          setComments(prev => [data.comment, ...(Array.isArray(prev) ? prev : [])])
+        }
         setNewComment("")
         toast({
           title: "Success",
@@ -81,12 +84,15 @@ export function Comments({ resourceType, resourceId }) {
   }
 
   useEffect(() => {
+    if (!resourceType || !resourceId) return
     fetchComments()
   }, [resourceType, resourceId, page])
 
+  const safeComments = Array.isArray(comments) ? comments : []
+
   return (
     <div className="space-y-6">
-      {isAuthenticated && (
+      {Boolean(currentUser) && (
         <form onSubmit={handleSubmit} className="space-y-4">
           <Textarea
             value={newComment}
@@ -101,23 +107,33 @@ export function Comments({ resourceType, resourceId }) {
       )}
 
       <div className="space-y-6">
-        {comments.map((comment) => (
-          <div key={comment.id} className="flex gap-4">
-            <Avatar className="h-10 w-10">
-              <AvatarImage src={comment.user.avatar_url.small} alt={comment.user.username} />
-              <AvatarFallback>{comment.user.username[0].toUpperCase()}</AvatarFallback>
-            </Avatar>
-            <div className="flex-1 space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="font-medium">{comment.user.username}</span>
-                <span className="text-sm text-default">
-                  {format(new Date(comment.created_at), "MMM d, yyyy")}
-                </span>
+        {!loading && safeComments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No comments yet.</p>
+        ) : (
+          safeComments.map((comment) => {
+            const username = comment?.user?.username || "Listener"
+            const avatarSrc = comment?.user?.avatar_url?.small
+            return (
+              <div key={comment.id} className="flex gap-4">
+                <Avatar className="h-10 w-10">
+                  <AvatarImage src={avatarSrc} alt={username} />
+                  <AvatarFallback>{username[0]?.toUpperCase() || "?"}</AvatarFallback>
+                </Avatar>
+                <div className="flex-1 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{username}</span>
+                    {comment?.created_at && (
+                      <span className="text-sm text-default">
+                        {format(new Date(comment.created_at), "MMM d, yyyy")}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-muted">{comment.body}</p>
+                </div>
               </div>
-              <p className="text-muted">{comment.body}</p>
-            </div>
-          </div>
-        ))}
+            )
+          })
+        )}
       </div>
 
       {meta && page < meta.total_pages && (

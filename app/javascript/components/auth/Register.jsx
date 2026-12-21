@@ -43,7 +43,7 @@ export default function Register() {
   const [spinner, setSpinner] = useState('')
   const navigate = useNavigate()
   const { toast } = useToast()
-  const { initAuth } = useAuthStore()
+  const { setSession } = useAuthStore()
   const { register, handleSubmit, watch, formState: { errors }, trigger, setValue } = useForm()
   const password = watch('password')
 
@@ -112,7 +112,7 @@ export default function Register() {
           setRegisteredEmail(data.email)
           setShowConfirmation(true)
         } else {
-          await initAuth()
+          setSession(result.user, result.session_token)
           toast({
             title: I18n.t('sessions.register.toast.success.title'),
             description: I18n.t('sessions.register.toast.success.message')

@@ -73,7 +73,27 @@ export default function KmaArtistCatalogueIndex() {
 
         {error && <p className="mt-8 border border-red-300 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
         {loading && <p className="mt-12 text-sm text-[#777064]">Loading the catalogue…</p>}
-        {!loading && !error && artists.length === 0 && <p className="mt-12 border-y border-[#d9d3c6] py-10 text-[#6a655a]">No artist profiles match this search yet. The catalogue grows through research and verification, not automatic uploads.</p>}
+        {!loading && !error && artists.length === 0 && (
+          <div className="mt-12 border-y border-[#d9d3c6] py-10 space-y-4">
+            <p className="text-base text-[#0a0a08] font-serif text-2xl">
+              No verified artist records are published in this environment yet.
+            </p>
+            <p className="max-w-2xl text-sm leading-6 text-[#6a655a]">
+              KMA does not invent deceased artist profiles or auto-import unverified claims. Deceased artist heritage records and living artist profiles enter this catalogue only after research, rights review, and database persistence are connected.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-2">
+              <Link to="/artists/apply" className="bg-[#0a0a08] px-5 py-2.5 text-xs uppercase tracking-[0.16em] text-[#faf8f3]">
+                Submit a Living Artist Application
+              </Link>
+              <Link to="/community/artists" className="border border-[#d9d3c6] px-5 py-2.5 text-xs uppercase tracking-[0.16em] text-[#4f4b43] hover:border-[#9a7938]">
+                Browse Open Discovery Artists
+              </Link>
+              <Link to="/tracks" className="border border-[#9a7938] px-5 py-2.5 text-xs uppercase tracking-[0.16em] text-[#765a25] hover:bg-[#f1ecdf]">
+                Stream Live Discovery Tracks
+              </Link>
+            </div>
+          </div>
+        )}
 
         <div className="mt-10 grid gap-px border border-[#d9d3c6] bg-[#d9d3c6] sm:grid-cols-2 lg:grid-cols-3">
           {artists.map((artist, index) => (

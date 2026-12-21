@@ -2,7 +2,7 @@ import React from 'react'
 import { Heart, Play, Pause } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { cn } from "@/lib/utils"
-import { Link } from "react-router"
+import { Link } from "react-router-dom"
 import { getUserDisplayName } from '@/utils/userDisplayName'
 import TrackPreviewBadge from '../tracks/TrackPreviewBadge'
 

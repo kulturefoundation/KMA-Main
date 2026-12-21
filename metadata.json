@@ -1,0 +1,8 @@
+{
+  "name": "kulture-media-africa",
+  "private": true,
+  "description": "Independent East African music platform built to preserve heritage artists, curate living artists, and connect listeners to music.",
+  "requestFramePermissions": [],
+  "capabilities": [],
+  "majorCapabilities": []
+}

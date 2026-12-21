@@ -1,63 +1,93 @@
 /* React Select Custom Styles */
 .react-select__control {
-  @apply bg-background border-input hover:border-ring !important;
+  background-color: var(--background) !important;
+  border-color: var(--input) !important;
   min-height: 40px !important;
 }
 
+.react-select__control:hover {
+  border-color: var(--ring) !important;
+}
+
 .react-select__control--is-focused {
-  @apply border-ring ring-2 ring-ring ring-offset-2 !important;
-  box-shadow: none !important;
+  border-color: var(--ring) !important;
+  box-shadow: 0 0 0 2px var(--ring) !important;
 }
 
 .react-select__menu {
-  @apply bg-popover border border-border shadow-md !important;
+  background-color: var(--popover) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1) !important;
 }
 
 .react-select__option {
-  @apply text-popover-foreground hover:bg-accent hover:text-accent-foreground cursor-pointer !important;
+  color: var(--popover-foreground) !important;
+  cursor: pointer !important;
   padding: 8px 12px !important;
 }
 
+.react-select__option:hover,
+.react-select__option--is-focused {
+  background-color: var(--accent) !important;
+  color: var(--accent-foreground) !important;
+}
+
 .react-select__option--is-selected {
-  @apply bg-primary text-primary-foreground !important;
+  background-color: var(--primary) !important;
+  color: var(--primary-foreground) !important;
 }
 
 .react-select__value-container {
-  @apply px-3 py-1 !important;
+  padding: 4px 12px !important;
 }
 
 .react-select__input-container {
-  @apply text-foreground !important;
+  color: var(--foreground) !important;
   margin: 0 !important;
   padding: 0 !important;
 }
 
 .react-select__placeholder {
-  @apply text-muted-foreground !important;
+  color: var(--muted-foreground) !important;
 }
 
 .react-select__single-value {
-  @apply text-foreground !important;
+  color: var(--foreground) !important;
 }
 
 .react-select__multi-value {
-  @apply bg-accent text-accent-foreground rounded !important;
+  background-color: var(--accent) !important;
+  color: var(--accent-foreground) !important;
+  border-radius: 0.25rem !important;
 }
 
 .react-select__multi-value__label {
-  @apply text-accent-foreground !important;
+  color: var(--accent-foreground) !important;
 }
 
 .react-select__multi-value__remove {
-  @apply text-accent-foreground hover:bg-destructive hover:text-destructive-foreground rounded-r !important;
+  color: var(--accent-foreground) !important;
+  border-top-right-radius: 0.25rem !important;
+  border-bottom-right-radius: 0.25rem !important;
+}
+
+.react-select__multi-value__remove:hover {
+  background-color: var(--destructive) !important;
+  color: var(--destructive-foreground) !important;
 }
 
 .react-select__indicator-separator {
-  @apply bg-border !important;
+  background-color: var(--border) !important;
 }
 
 .react-select__clear-indicator,
 .react-select__dropdown-indicator {
-  @apply text-muted-foreground hover:text-foreground cursor-pointer !important;
+  color: var(--muted-foreground) !important;
+  cursor: pointer !important;
   padding: 0 8px !important;
+}
+
+.react-select__clear-indicator:hover,
+.react-select__dropdown-indicator:hover {
+  color: var(--foreground) !important;
 }

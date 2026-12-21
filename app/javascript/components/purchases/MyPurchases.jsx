@@ -11,7 +11,7 @@ import TicketPurchases from "./TicketPurchases";
 import { useToast } from "@/hooks/use-toast";
 import { useActionCable } from "@/hooks/useActionCable";
 import { get } from "@rails/request.js";
-import { Link, useParams, useNavigate } from "react-router";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import I18n from "@/stores/locales";
 
 const PURCHASE_TABS = [

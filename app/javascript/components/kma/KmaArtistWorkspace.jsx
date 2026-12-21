@@ -1,7 +1,7 @@
 import React from "react"
 import { Link } from "react-router-dom"
 import { get, post } from "@rails/request.js"
-import useAuthStore from "@/stores/authStore"
+import useAuthStore, { authHeaders } from "@/stores/authStore"
 
 const statusLabel = (value) => (value || "unknown").replaceAll("_", " ")
 
@@ -20,7 +20,10 @@ export default function KmaArtistWorkspace() {
     let cancelled = false
     const load = async () => {
       try {
-        const response = await get("/artist-workspace.json", { responseKind: "json" })
+        const response = await get("/artist-workspace.json", {
+          responseKind: "json",
+          headers: authHeaders(),
+        })
         const result = await response.json
         if (!response.ok) throw new Error(result.error || "Your artist workspace could not be loaded.")
         if (!cancelled) setData(result)
@@ -42,6 +45,7 @@ export default function KmaArtistWorkspace() {
     try {
       const response = await post(`/artist-profiles/${encodeURIComponent(profile.slug)}/edits`, {
         responseKind: "json",
+        headers: authHeaders(),
         body: JSON.stringify({ artist_profile_edit: values })
       })
       const result = await response.json
@@ -97,8 +101,9 @@ export default function KmaArtistWorkspace() {
                         </div>
                         <Link to={profile.public_url} className="text-sm text-[#9a7938]">View public record ↗</Link>
                       </div>
-                      {profile.can_manage_catalogue && <Link to="/tracks/new" className="mt-5 inline-block bg-[#0a0a08] px-5 py-3 text-xs uppercase tracking-wider text-[#faf8f3]">Submit a recording for review</Link>}
-                      {!profile.can_manage_catalogue && <p className="mt-5 max-w-2xl border-l border-[#c9b88f] pl-4 text-sm leading-6 text-[#6a655a]">This account can help maintain the artist profile. Uploading or managing recordings requires separate catalogue authority verified by KMA.</p>}
+                      <p className="mt-5 max-w-2xl border-l border-[#c9b88f] pl-4 text-sm leading-6 text-[#6a655a]">
+                        KMA controls all audio ingestion, rights verification, and publication. Approved profiles can propose biographical and historical updates below for editorial review.
+                      </p>
                       <details className="mt-7 border-y border-[#d9d3c6] py-5">
                         <summary className="cursor-pointer text-xs uppercase tracking-[0.16em] text-[#9a7938]">Propose profile changes</summary>
                         <p className="mt-3 max-w-2xl text-xs leading-6 text-[#777064]">Changes are reviewed by KMA before appearing publicly. Artist identity, publication status, catalogue tier and rights information cannot be changed here.</p>

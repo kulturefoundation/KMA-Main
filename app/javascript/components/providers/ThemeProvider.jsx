@@ -5,15 +5,20 @@ export function ThemeProvider({ children }) {
   const { isDarkMode } = useThemeStore()
 
   useEffect(() => {
-    // Initialize theme from localStorage or system preference
-    const storedTheme = localStorage.getItem('theme-storage')
-    const systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+    try {
+      const storedTheme = localStorage.getItem('theme-storage')
+      const systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
 
-    if (storedTheme) {
-      const { state } = JSON.parse(storedTheme)
-      document.documentElement.classList.toggle('dark', state.isDarkMode)
-    } else {
+      if (storedTheme) {
+        const parsed = JSON.parse(storedTheme)
+        if (typeof parsed?.state?.isDarkMode === 'boolean') {
+          document.documentElement.classList.toggle('dark', parsed.state.isDarkMode)
+          return
+        }
+      }
       document.documentElement.classList.toggle('dark', systemPrefersDark)
+    } catch {
+      document.documentElement.classList.toggle('dark', isDarkMode)
     }
   }, [])
 

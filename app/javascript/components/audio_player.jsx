@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import useAudioStore from '../stores/audioStore';
-import { get } from '@rails/request.js';
+import { get, post } from '@rails/request.js';
 import { cn } from "@/lib/utils"
 import { motion } from "framer-motion"
 import { Link } from "react-router-dom";
@@ -186,6 +186,7 @@ export default function AudioPlayer({ id }) {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [hasHalfwayEventFired, setHasHalfwayEventFired] = useState(false);
+  const firedEventsRef = useRef({ trackId: null, start: false, s30: false, complete: false });
   const debounceTimeoutRef = useRef(null);
   const { isPending: isLiking, toggleLike } = useTrackLikeAction()
   const currentTrackId = useAudioStore((state) => state.currentTrackId);
@@ -242,6 +243,7 @@ export default function AudioPlayer({ id }) {
       }
 
       setHasHalfwayEventFired(false);
+      firedEventsRef.current = { trackId: activeTrackId, start: false, s30: false, complete: false };
       setCurrentTime(0);
       setDuration(0);
       useAudioStore.setState({ currentTime: 0, duration: 0 });
@@ -312,6 +314,10 @@ export default function AudioPlayer({ id }) {
 
       setCurrentTime(nextCurrentTime);
       useAudioStore.setState({ currentTime: nextCurrentTime });
+      if (nextCurrentTime >= 30 && !firedEventsRef.current.s30 && activeTrackId) {
+        firedEventsRef.current.s30 = true;
+        emitListeningEvent(activeTrackId, "play_30s");
+      }
       checkHalfwayEvent(percent);
       dispatchAudioProgressEvent(nextCurrentTime, percent);
     };
@@ -332,6 +338,10 @@ export default function AudioPlayer({ id }) {
     };
 
     const handleEnded = () => {
+      if (activeTrackId && !firedEventsRef.current.complete) {
+        firedEventsRef.current.complete = true;
+        emitListeningEvent(activeTrackId, "play_complete");
+      }
       setHasHalfwayEventFired(false);
       handleNextSong();
     };
@@ -369,14 +379,22 @@ export default function AudioPlayer({ id }) {
     }
   }, [hasHalfwayEventFired, activeTrackId]);
 
-  const trackEvent = async (trackId) => {
+  const emitListeningEvent = async (trackId, eventType) => {
     try {
-      const response = await get(`/tracks/${trackId}/events`);
-      const data = await response.json;
-      console.log("Event tracked:", data);
-    } catch (error) {
-      console.error("Error tracking event:", error);
+      await post('/api/listening-events', {
+        responseKind: 'json',
+        body: JSON.stringify({ track_id: trackId, event_type: eventType }),
+      });
+    } catch {
+      // Listening telemetry failures must never interrupt playback.
     }
+  };
+
+  const trackEvent = async (trackId) => {
+    if (firedEventsRef.current.trackId === trackId && firedEventsRef.current.start) return;
+    firedEventsRef.current.trackId = trackId;
+    firedEventsRef.current.start = true;
+    await emitListeningEvent(trackId, "play_start");
   };
 
   const dispatchAudioProgressEvent = (currentTime, percent) => {
@@ -462,6 +480,9 @@ export default function AudioPlayer({ id }) {
       if (playPromise !== undefined) {
         await playPromise;
         useAudioStore.setState({ isPlaying: true });
+        if (activeTrackId && (firedEventsRef.current.trackId !== activeTrackId || !firedEventsRef.current.start)) {
+          trackEvent(activeTrackId);
+        }
       }
     } catch (error) {
       // A source change (including the CORS fallback) cancels a pending play.
@@ -519,7 +540,7 @@ export default function AudioPlayer({ id }) {
     mediaSession.metadata = new MediaMetadata({
       title: currentTrackMeta.title,
       artist: currentTrackMeta.artist_name || currentTrackMeta.user_username || "",
-      album: currentTrackMeta.album_title || "Rauversion",
+      album: currentTrackMeta.album_title || window.ENV?.APP_NAME || "Kulture Media Africa",
       artwork,
     });
   }, [currentTrackMeta]);

@@ -1,2 +1,0 @@
-class EventWebhooksPathController < ApplicationController
-end

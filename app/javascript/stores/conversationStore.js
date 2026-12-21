@@ -1,8 +1,6 @@
 import { create } from 'zustand'
 import { get as getReq, put, post } from '@rails/request.js'
-import zukeeper from 'zukeeper'
-
-const useConversationStore = create(zukeeper((set, get) => ({
+const useConversationStore = create((set, get) => ({
   conversations: [],
   currentConversation: null,
   messages: [],
@@ -196,7 +194,7 @@ const useConversationStore = create(zukeeper((set, get) => ({
 
   clearError: () => set({ error: null }),
   clearCurrentConversation: () => set({ currentConversation: null, messages: [] })
-})))
+}))
 
 window.store = useConversationStore
 export default useConversationStore
