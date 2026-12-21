@@ -63,6 +63,10 @@ const useAuthStore = create((set, get) => ({
       if (requestId !== authRequestId) return
       
       if (response.ok) {
+        const newCsrfToken = response.headers.get("X-CSRF-Token")
+        if (newCsrfToken) {
+          get().updateCsrfToken(newCsrfToken)
+        }
         const data = await response.json
         if (!data.current_user && getSessionToken()) {
           clearSessionToken()
@@ -202,7 +206,11 @@ const useAuthStore = create((set, get) => ({
   updateCsrfToken: (token) => {
     const csrfMeta = document.querySelector('meta[name="csrf-token"]')
     csrfMeta?.setAttribute("content", token)
-    localStorage.setItem("csrfToken", token)
+    try {
+      localStorage.setItem("csrfToken", token)
+    } catch {
+      // Storage may be restricted inside sandboxed frames; meta tag still holds the token.
+    }
   }
   
 }))

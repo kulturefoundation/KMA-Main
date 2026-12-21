@@ -1,6 +1,6 @@
 import crypto from "crypto"
 import type { Request, Response, NextFunction } from "express"
-import { isEditorialRole, type UserRole } from "./domain/catalogue.ts"
+import { isAdminRole, isEditorialRole, type UserRole } from "./domain/catalogue.ts"
 
 export interface SessionUser {
   id: string
@@ -52,14 +52,26 @@ export function parseCookies(req: Request): Record<string, string> {
   }, {})
 }
 
-export function readSessionToken(req: Request): string | null {
+export function readAuthSource(req: Request): { token: string | null; via: "bearer" | "cookie" | "none" } {
   const authHeader = req.headers.authorization
   if (authHeader && authHeader.startsWith("Bearer ")) {
     const bearer = authHeader.slice(7).trim()
-    if (bearer) return bearer
+    if (bearer) return { token: bearer, via: "bearer" }
   }
   const cookies = parseCookies(req)
-  return cookies[SESSION_COOKIE] || null
+  if (cookies[SESSION_COOKIE]) {
+    return { token: cookies[SESSION_COOKIE], via: "cookie" }
+  }
+  return { token: null, via: "none" }
+}
+
+export function readSessionToken(req: Request): string | null {
+  return readAuthSource(req).token
+}
+
+export function looksLikeJwt(token: string): boolean {
+  const parts = token.split(".")
+  return parts.length === 3 && parts.every((p) => p.length > 8)
 }
 
 export function setSessionCookie(res: Response, token: string, secure = false): void {
@@ -80,8 +92,66 @@ export function generateOpaqueToken(): string {
   return crypto.randomBytes(24).toString("hex")
 }
 
+export function hashOpaqueToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex")
+}
+
 export function hashSessionKey(input: string): string {
   return crypto.createHash("sha256").update(input).digest("hex").slice(0, 16)
+}
+
+/**
+ * Verifies CSRF protection for state-changing requests authenticated via cookies.
+ * Requests authenticated via explicit Authorization: Bearer header are immune to
+ * ambient cookie CSRF and pass through.
+ */
+export function verifyCookieMutationCsrf(params: {
+  method: string
+  authVia: "bearer" | "cookie" | "none"
+  csrfHeader?: string | null
+  expectedCsrfToken?: string | null
+  originHeader?: string | null
+  hostHeader?: string | null
+  forwardedHostHeader?: string | null
+  requestedWithHeader?: string | null
+}): { allowed: boolean; reason?: string } {
+  const upperMethod = params.method.toUpperCase()
+  if (upperMethod === "GET" || upperMethod === "HEAD" || upperMethod === "OPTIONS") {
+    return { allowed: true }
+  }
+  if (params.authVia !== "cookie") {
+    return { allowed: true }
+  }
+
+  const provided = (params.csrfHeader || "").trim()
+  const expected = (params.expectedCsrfToken || "").trim()
+  if (provided && expected) {
+    const a = Buffer.from(provided)
+    const b = Buffer.from(expected)
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+      return { allowed: true }
+    }
+  }
+
+  const targetHost = ((params.forwardedHostHeader || params.hostHeader || "").split(",")[0] || "").trim().toLowerCase()
+  const originRaw = (params.originHeader || "").trim()
+  if (originRaw && targetHost) {
+    try {
+      const originHost = new URL(originRaw).host.toLowerCase()
+      if (originHost === targetHost) {
+        return { allowed: true }
+      }
+      return { allowed: false, reason: "Cross-origin cookie mutation blocked." }
+    } catch {
+      return { allowed: false, reason: "Invalid Origin header." }
+    }
+  }
+
+  if ((params.requestedWithHeader || "").trim().length > 0) {
+    return { allowed: true }
+  }
+
+  return { allowed: false, reason: "Missing or invalid CSRF token for cookie-authenticated request." }
 }
 
 export function buildUserPayload(params: {
@@ -91,6 +161,7 @@ export function buildUserPayload(params: {
   role: UserRole
   avatarUrl?: string | null
 }): SessionUser {
+  const admin = isAdminRole(params.role)
   const editorial = isEditorialRole(params.role)
   const avatar = params.avatarUrl || "/default-sq2.jpg"
   return {
@@ -100,9 +171,10 @@ export function buildUserPayload(params: {
     name: params.username,
     display_name: params.username,
     role: params.role,
-    // Public signups never receive upload, creator-publishing, or admin privileges
+    // Public signups never receive upload, creator-publishing, or admin privileges.
+    // Editors and archivists can manage the catalogue without receiving full admin privileges.
     is_creator: false,
-    is_admin: editorial,
+    is_admin: admin,
     can_manage_catalogue: editorial,
     can_send_newsletter: false,
     can_sell_products: false,
@@ -113,7 +185,9 @@ export function buildUserPayload(params: {
   }
 }
 
-export function createAuthMiddleware(getSessionUser: (req: Request) => Promise<SessionUser | null> | SessionUser | null) {
+export function createAuthMiddleware(
+  getSessionUser: (req: Request) => Promise<SessionUser | null> | SessionUser | null
+) {
   const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
     const user = await getSessionUser(req)
     if (!user) {
@@ -127,12 +201,12 @@ export function createAuthMiddleware(getSessionUser: (req: Request) => Promise<S
   const requireEditorial = async (req: Request, res: Response, next: NextFunction) => {
     const user = await getSessionUser(req)
     if (!user) {
-      res.status(401).json({ error: "Administrator sign-in required." })
+      res.status(401).json({ error: "Editorial sign-in required." })
       return
     }
     if (!isEditorialRole(user.role)) {
       res.status(403).json({
-        error: "Access denied. Only authorised KMA editorial administrators can perform this action.",
+        error: "Access denied. Only authorised KMA editorial staff can perform this action.",
       })
       return
     }
@@ -140,9 +214,26 @@ export function createAuthMiddleware(getSessionUser: (req: Request) => Promise<S
     next()
   }
 
-  return { requireAuth, requireEditorial }
+  const requireAdmin = async (req: Request, res: Response, next: NextFunction) => {
+    const user = await getSessionUser(req)
+    if (!user) {
+      res.status(401).json({ error: "Administrator sign-in required." })
+      return
+    }
+    if (!isAdminRole(user.role)) {
+      res.status(403).json({
+        error: "Access denied. Only KMA owners or administrators can access this resource.",
+      })
+      return
+    }
+    ;(req as Request & { kmaUser?: SessionUser }).kmaUser = user
+    next()
+  }
+
+  return { requireAuth, requireEditorial, requireAdmin }
 }
 
 export function getRequestUser(req: Request): SessionUser | null {
   return (req as Request & { kmaUser?: SessionUser }).kmaUser || null
 }
+

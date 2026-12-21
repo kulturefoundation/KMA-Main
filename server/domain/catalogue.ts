@@ -260,3 +260,114 @@ export function canStreamPublicly(track: {
     Boolean(track.external_track_id)
   )
 }
+
+export type EditorialReviewEntityType =
+  | "artist_profile"
+  | "artist_application"
+  | "legacy_claim"
+  | "profile_edit"
+  | "contribution"
+  | "release"
+  | "track"
+  | "story"
+
+export type EditorialReviewDecision =
+  | "comment"
+  | "request_changes"
+  | "approve"
+  | "reject"
+  | "publish"
+  | "unpublish"
+  | "restrict"
+
+export function mapStatusToReviewDecision(status: string): EditorialReviewDecision {
+  switch (status) {
+    case "approved":
+    case "accepted":
+    case "cleared":
+      return "approve"
+    case "published":
+      return "publish"
+    case "unpublished":
+      return "unpublish"
+    case "restricted":
+    case "disputed":
+      return "restrict"
+    case "rejected":
+    case "declined":
+      return "reject"
+    case "organised":
+    case "imported":
+    case "request_changes":
+      return "request_changes"
+    default:
+      return "comment"
+  }
+}
+
+export type ListeningEventType = "play_start" | "play_30s" | "play_complete"
+
+export const DEFAULT_LISTENING_DEDUP_WINDOW_MS = 30 * 60 * 1000
+
+export interface ListeningEventSummary {
+  track_id: string
+  session_hash: string
+  event_type: ListeningEventType
+  created_at: string
+}
+
+export interface ListeningDedupResult {
+  accepted: boolean
+  incrementPlayCount: boolean
+  dedupBucket: string
+  reason: "accepted" | "duplicate_within_window"
+}
+
+export function computeDedupBucket(nowMs: number, windowMs = DEFAULT_LISTENING_DEDUP_WINDOW_MS): string {
+  const safeWindow = Math.max(1000, windowMs)
+  return String(Math.floor(nowMs / safeWindow))
+}
+
+/**
+ * Deduplicates KMA listening events across both POST /api/listening-events and
+ * legacy GET /tracks/:id/events by (track_id, session_hash, event_type, window).
+ * Never alters or combines Audius-reported counts.
+ */
+export function evaluateListeningEventDeduplication(params: {
+  existingEvents: ListeningEventSummary[]
+  trackId: string
+  sessionHash: string
+  eventType: ListeningEventType
+  nowMs?: number
+  windowMs?: number
+}): ListeningDedupResult {
+  const nowMs = typeof params.nowMs === "number" ? params.nowMs : Date.now()
+  const windowMs = typeof params.windowMs === "number" ? params.windowMs : DEFAULT_LISTENING_DEDUP_WINDOW_MS
+  const cutoffMs = nowMs - windowMs
+  const dedupBucket = computeDedupBucket(nowMs, windowMs)
+
+  const duplicate = params.existingEvents.some((ev) => {
+    if (ev.track_id !== params.trackId) return false
+    if (ev.session_hash !== params.sessionHash) return false
+    if (ev.event_type !== params.eventType) return false
+    const ts = Date.parse(ev.created_at)
+    return Number.isFinite(ts) && ts >= cutoffMs && ts <= nowMs + 60_000
+  })
+
+  if (duplicate) {
+    return {
+      accepted: false,
+      incrementPlayCount: false,
+      dedupBucket,
+      reason: "duplicate_within_window",
+    }
+  }
+
+  return {
+    accepted: true,
+    incrementPlayCount: params.eventType === "play_start",
+    dedupBucket,
+    reason: "accepted",
+  }
+}
+

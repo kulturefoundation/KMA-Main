@@ -13,8 +13,11 @@ import {
   getRequestUser,
   hashPassword,
   hashSessionKey,
+  looksLikeJwt,
+  readAuthSource,
   readSessionToken,
   setSessionCookie,
+  verifyCookieMutationCsrf,
   verifyPassword,
   type SessionUser,
 } from "./server/auth.ts"
@@ -23,9 +26,13 @@ import {
   canStreamPublicly,
   canTransitionTrackStatus,
   detectDuplicates,
+  evaluateListeningEventDeduplication,
   evaluatePublishEligibility,
+  isAdminRole,
   isEditorialRole,
+  mapStatusToReviewDecision,
   slugify,
+  type ListeningEventType,
   type TrackEditorialStatus,
   type TrackRightsStatus,
   type VerificationStatus,
@@ -89,27 +96,68 @@ function uniqueSlug(base: string, taken: Set<string>): string {
   return `${root}-${i}`
 }
 
-function getSessionUser(req: Request): SessionUser | null {
-  const token = readSessionToken(req)
-  if (!token) return null
-  const session = kmaStore.data.sessions.find((s) => s.token === token)
-  if (!session) return null
-  if (Date.parse(session.expiresAt) < Date.now()) {
-    kmaStore.data.sessions = kmaStore.data.sessions.filter((s) => s.token !== token)
-    kmaStore.save()
-    return null
-  }
-  const user = kmaStore.data.users.find((u) => u.id === session.userId)
-  if (!user) return null
-  return buildUserPayload({
-    id: user.id,
-    email: user.email,
-    username: user.username,
-    role: user.role,
-  })
+type AuthedRequest = Request & {
+  kmaUser?: SessionUser
+  kmaSessionCsrf?: string
+  kmaAuthVia?: "bearer" | "cookie" | "none"
 }
 
-const { requireAuth, requireEditorial } = createAuthMiddleware(getSessionUser)
+function computeListenerSessionHash(req: Request, user: SessionUser | null): string {
+  return hashSessionKey(
+    `${req.ip || "anon"}:${req.headers["user-agent"] || "ua"}:${user?.id || "guest"}`
+  )
+}
+
+async function resolveSessionFromRequest(
+  req: Request
+): Promise<{ user: SessionUser; csrfToken: string; via: "bearer" | "cookie" } | null> {
+  const source = readAuthSource(req)
+  if (!source.token || source.via === "none") return null
+
+  // 1. Authoritative Supabase Auth JWT verification when configured
+  if (kmaStore.supabase && kmaStore.repository && looksLikeJwt(source.token)) {
+    const { data, error } = await kmaStore.supabase.auth.getUser(source.token)
+    if (error || !data?.user) return null
+    const authUser = data.user
+    const role = await kmaStore.repository.getUserRole(authUser.id)
+    const email = (authUser.email || "").toLowerCase()
+    const username =
+      (typeof authUser.user_metadata?.username === "string" && authUser.user_metadata.username.trim()) ||
+      email.split("@")[0] ||
+      "listener"
+    return {
+      user: buildUserPayload({ id: authUser.id, email, username, role }),
+      csrfToken: hashSessionKey(`sb:${authUser.id}`),
+      via: source.via,
+    }
+  }
+
+  // 2. Development-only hashed local session lookup
+  if (kmaStore.config.allowLocalFallback) {
+    const session = kmaStore.findSessionByToken(source.token)
+    if (!session) return null
+    const user = kmaStore.data.users.find((u) => u.id === session.userId)
+    if (!user) return null
+    return {
+      user: buildUserPayload({
+        id: user.id,
+        email: user.email,
+        username: user.username,
+        role: user.role,
+      }),
+      csrfToken: session.csrfToken,
+      via: source.via,
+    }
+  }
+
+  return null
+}
+
+function getSessionUser(req: Request): SessionUser | null {
+  return getRequestUser(req)
+}
+
+const { requireAuth, requireEditorial, requireAdmin } = createAuthMiddleware(getSessionUser)
 
 function findImportForTrack(track: DbTrack): DbProviderImport | null {
   if (track.source_import_id) {
@@ -566,9 +614,54 @@ function storeProviderTrackSnapshot(
 }
 
 async function createServer() {
+  // Hydrate persistent store from Supabase PostgreSQL before accepting requests.
+  // In production, missing Supabase config already aborted inside KmaStore constructor.
+  await kmaStore.init()
+
   const app = express()
   app.use(express.json({ limit: "2mb" }))
   app.use(express.urlencoded({ extended: true }))
+
+  // Resolve authenticated identity once per request (Supabase JWT or dev-only hashed session)
+  app.use(async (req, _res, next) => {
+    try {
+      const resolved = await resolveSessionFromRequest(req)
+      const authedReq = req as AuthedRequest
+      if (resolved) {
+        authedReq.kmaUser = resolved.user
+        authedReq.kmaSessionCsrf = resolved.csrfToken
+        authedReq.kmaAuthVia = resolved.via
+      } else {
+        authedReq.kmaAuthVia = readAuthSource(req).via
+      }
+      next()
+    } catch (err) {
+      next(err)
+    }
+  })
+
+  // Enforce CSRF / same-origin protection on cookie-authenticated mutations.
+  // Bearer-authenticated requests are immune to ambient cookie CSRF.
+  app.use((req, res, next) => {
+    const authedReq = req as AuthedRequest
+    const check = verifyCookieMutationCsrf({
+      method: req.method,
+      authVia: authedReq.kmaAuthVia || "none",
+      csrfHeader: typeof req.headers["x-csrf-token"] === "string" ? req.headers["x-csrf-token"] : null,
+      expectedCsrfToken: authedReq.kmaSessionCsrf || null,
+      originHeader: typeof req.headers.origin === "string" ? req.headers.origin : null,
+      hostHeader: typeof req.headers.host === "string" ? req.headers.host : null,
+      forwardedHostHeader:
+        typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : null,
+      requestedWithHeader:
+        typeof req.headers["x-requested-with"] === "string" ? req.headers["x-requested-with"] : null,
+    })
+    if (!check.allowed) {
+      res.status(403).json({ error: check.reason || "CSRF validation failed." })
+      return
+    }
+    next()
+  })
 
   const imagesDir = path.resolve(__dirname, "app/assets/images")
   if (fs.existsSync(imagesDir)) {
@@ -608,6 +701,10 @@ async function createServer() {
   // ── Authentication & Session Endpoints ─────────────────────────────────────
   app.get("/api/v1/me.json", (req, res) => {
     const user = getSessionUser(req)
+    const csrfToken = (req as AuthedRequest).kmaSessionCsrf
+    if (csrfToken) {
+      res.setHeader("X-CSRF-Token", csrfToken)
+    }
     res.json({
       current_user: user,
       label_user: null,
@@ -639,7 +736,7 @@ async function createServer() {
     })
   })
 
-  app.post("/users", (req, res) => {
+  app.post("/users", async (req, res) => {
     const payload = (req.body?.user || req.body || {}) as Record<string, string>
     const email = String(payload.email || "").trim().toLowerCase()
     const username = String(payload.username || "").trim().replace(/[^a-zA-Z0-9_-]/g, "")
@@ -651,6 +748,50 @@ async function createServer() {
       })
       return
     }
+
+    // Supabase Auth authoritative registration when configured
+    if (kmaStore.supabase && kmaStore.repository) {
+      const { data: created, error: createErr } = await kmaStore.supabase.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { username },
+      })
+      if (createErr || !created?.user) {
+        res.status(422).json({
+          errors: [createErr?.message || "Unable to create account."],
+        })
+        return
+      }
+      // Regular signups are strictly listeners ('member') — never creators, uploaders, or admins.
+      await kmaStore.repository.ensureMembership(created.user.id, "member")
+      const { data: signInData } = await kmaStore.supabase.auth.signInWithPassword({ email, password })
+      const accessToken = signInData?.session?.access_token || ""
+      const csrfToken = hashSessionKey(`sb:${created.user.id}`)
+      const sessionUser = buildUserPayload({
+        id: created.user.id,
+        email,
+        username,
+        role: "member",
+      })
+      const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https"
+      if (accessToken) {
+        setSessionCookie(res, accessToken, isHttps)
+      }
+      res.setHeader("X-CSRF-Token", csrfToken)
+      res.status(201).json({
+        user: sessionUser,
+        session_token: accessToken,
+        redirect_to: "/artist-workspace",
+      })
+      return
+    }
+
+    if (!kmaStore.config.allowLocalFallback) {
+      res.status(503).json({ errors: ["Authentication backend is not configured."] })
+      return
+    }
+
     if (kmaStore.data.users.some((u) => u.email.toLowerCase() === email)) {
       res.status(422).json({ errors: ["An account with that email already exists."] })
       return
@@ -667,19 +808,11 @@ async function createServer() {
       createdAt: new Date().toISOString(),
     })
 
-    const token = generateOpaqueToken()
-    kmaStore.data.sessions.push({
-      token,
-      userId,
-      createdAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    })
-    kmaStore.save()
-
+    const { token, csrfToken } = kmaStore.createSession(userId)
     const sessionUser = buildUserPayload({ id: userId, email, username, role: "member" })
     const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https"
     setSessionCookie(res, token, isHttps)
-    res.setHeader("X-CSRF-Token", "kma-csrf-session")
+    res.setHeader("X-CSRF-Token", csrfToken)
     res.status(201).json({
       user: sessionUser,
       session_token: token,
@@ -687,26 +820,54 @@ async function createServer() {
     })
   })
 
-  app.post("/users/sign_in", (req, res) => {
+  app.post("/users/sign_in", async (req, res) => {
     const payload = (req.body?.user || req.body || {}) as Record<string, string>
     const email = String(payload.email || "").trim().toLowerCase()
     const password = String(payload.password || "")
-    const record = kmaStore.data.users.find((u) => u.email.toLowerCase() === email)
 
+    // Supabase Auth authoritative sign-in when configured
+    if (kmaStore.supabase && kmaStore.repository) {
+      const { data, error } = await kmaStore.supabase.auth.signInWithPassword({ email, password })
+      if (error || !data?.user || !data?.session?.access_token) {
+        res.status(401).json({ error: "Invalid email or password." })
+        return
+      }
+      const role = await kmaStore.repository.getUserRole(data.user.id)
+      const username =
+        (typeof data.user.user_metadata?.username === "string" && data.user.user_metadata.username.trim()) ||
+        email.split("@")[0] ||
+        "listener"
+      const sessionUser = buildUserPayload({
+        id: data.user.id,
+        email: data.user.email || email,
+        username,
+        role,
+      })
+      const csrfToken = hashSessionKey(`sb:${data.user.id}`)
+      const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https"
+      setSessionCookie(res, data.session.access_token, isHttps)
+      res.setHeader("X-CSRF-Token", csrfToken)
+      res.json({
+        user: sessionUser,
+        session_token: data.session.access_token,
+        redirect_to:
+          req.body?.return_to || (isEditorialRole(role) ? "/admin" : "/artist-workspace"),
+      })
+      return
+    }
+
+    if (!kmaStore.config.allowLocalFallback) {
+      res.status(503).json({ error: "Authentication backend is not configured." })
+      return
+    }
+
+    const record = kmaStore.data.users.find((u) => u.email.toLowerCase() === email)
     if (!record || !verifyPassword(password, record.passwordHash)) {
       res.status(401).json({ error: "Invalid email or password." })
       return
     }
 
-    const token = generateOpaqueToken()
-    kmaStore.data.sessions.push({
-      token,
-      userId: record.id,
-      createdAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    })
-    kmaStore.save()
-
+    const { token, csrfToken } = kmaStore.createSession(record.id)
     const sessionUser = buildUserPayload({
       id: record.id,
       email: record.email,
@@ -715,7 +876,7 @@ async function createServer() {
     })
     const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https"
     setSessionCookie(res, token, isHttps)
-    res.setHeader("X-CSRF-Token", "kma-csrf-session")
+    res.setHeader("X-CSRF-Token", csrfToken)
     res.json({
       user: sessionUser,
       session_token: token,
@@ -726,13 +887,12 @@ async function createServer() {
 
   app.delete("/users/sign_out.json", (req, res) => {
     const token = readSessionToken(req)
-    if (token) {
-      kmaStore.data.sessions = kmaStore.data.sessions.filter((s) => s.token !== token)
-      kmaStore.save()
+    if (token && kmaStore.config.allowLocalFallback) {
+      kmaStore.revokeSessionByToken(token)
     }
     const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https"
     clearSessionCookie(res, isHttps)
-    res.setHeader("X-CSRF-Token", "kma-csrf-session")
+    res.setHeader("X-CSRF-Token", generateOpaqueToken())
     res.json({ ok: true })
   })
 
@@ -749,7 +909,44 @@ async function createServer() {
   app.post("/releases.json", uploadDisabledResponse)
   app.get("/tracks/new.json", uploadDisabledResponse)
 
-  // ── KMA-Originated Listening Events (Strictly Separate from Audius Counts) ─
+  // ── KMA-Originated Listening Events (Strictly Separate & Deduplicated) ─────
+  function recordDeduplicatedListeningEvent(params: {
+    req: Request
+    user: SessionUser | null
+    track: DbTrack
+    eventType: ListeningEventType
+  }): { deduplicated: boolean; kma_play_count: number } {
+    const sessionHash = computeListenerSessionHash(params.req, params.user)
+    const nowMs = Date.now()
+    const check = evaluateListeningEventDeduplication({
+      existingEvents: kmaStore.data.kma_listening_events,
+      trackId: params.track.id,
+      sessionHash,
+      eventType: params.eventType,
+      nowMs,
+    })
+    if (!check.accepted) {
+      return { deduplicated: true, kma_play_count: params.track.kma_play_count }
+    }
+    if (check.incrementPlayCount) {
+      params.track.kma_play_count += 1
+    }
+    kmaStore.recordListeningEvent({
+      event: {
+        id: createId(),
+        track_id: params.track.id,
+        user_id: params.user?.id || null,
+        session_hash: sessionHash,
+        event_type: params.eventType,
+        dedup_bucket: check.dedupBucket,
+        created_at: new Date(nowMs).toISOString(),
+      },
+      trackPlayCount: params.track.kma_play_count,
+      incrementPlayCount: check.incrementPlayCount,
+    })
+    return { deduplicated: false, kma_play_count: params.track.kma_play_count }
+  }
+
   app.post("/api/listening-events", (req, res) => {
     const user = getSessionUser(req)
     const trackId = String(req.body?.track_id || "").trim()
@@ -766,25 +963,20 @@ async function createServer() {
       return
     }
 
-    const sessionHash = hashSessionKey(
-      `${req.ip || "anon"}:${req.headers["user-agent"] || "ua"}:${user?.id || "guest"}`
-    )
-    kmaStore.data.kma_listening_events.push({
-      id: createId(),
-      track_id: track.id,
-      user_id: user?.id || null,
-      session_hash: sessionHash,
-      event_type: eventType as "play_start" | "play_30s" | "play_complete",
-      created_at: new Date().toISOString(),
+    const result = recordDeduplicatedListeningEvent({
+      req,
+      user,
+      track,
+      eventType: eventType as ListeningEventType,
     })
-    if (eventType === "play_start") {
-      track.kma_play_count += 1
-    }
-    kmaStore.save()
-    res.status(201).json({ ok: true, kma_play_count: track.kma_play_count })
+    res.status(result.deduplicated ? 200 : 201).json({
+      ok: true,
+      deduplicated: result.deduplicated,
+      kma_play_count: result.kma_play_count,
+    })
   })
 
-  // Legacy GET play-event hook used by audio_player.jsx — records KMA event only
+  // Legacy GET play-event hook used by audio_player.jsx — shares exact dedup logic
   app.get("/tracks/:id/events", (req, res) => {
     const id = String(req.params.id || "").trim()
     const track = kmaStore.data.tracks.find(
@@ -795,17 +987,17 @@ async function createServer() {
       return
     }
     const user = getSessionUser(req)
-    kmaStore.data.kma_listening_events.push({
-      id: createId(),
-      track_id: track.id,
-      user_id: user?.id || null,
-      session_hash: hashSessionKey(`${req.ip || "anon"}:${user?.id || "guest"}`),
-      event_type: "play_start",
-      created_at: new Date().toISOString(),
+    const result = recordDeduplicatedListeningEvent({
+      req,
+      user,
+      track,
+      eventType: "play_start",
     })
-    track.kma_play_count += 1
-    kmaStore.save()
-    res.json({ ok: true, kma_play_count: track.kma_play_count })
+    res.json({
+      ok: true,
+      deduplicated: result.deduplicated,
+      kma_play_count: result.kma_play_count,
+    })
   })
 
   // ── Listener Music Library & Likes ─────────────────────────────────────────
@@ -1589,7 +1781,8 @@ async function createServer() {
   })
 
   // ── PRIVATE EDITORIAL ADMIN API (Strictly Gated by requireEditorial) ───────
-  app.get("/api/admin/overview", requireEditorial, async (_req, res) => {
+  app.get("/api/admin/overview", requireEditorial, async (req, res) => {
+    const actor = getRequestUser(req)!
     const d = kmaStore.data
     const providerStatus = await musicProvider.getStatus()
     const statusCounts: Record<TrackEditorialStatus, number> = {
@@ -1624,6 +1817,7 @@ async function createServer() {
         pending_claims: d.legacy_artist_claims.filter((c) => c.status === "pending" || c.status === "under_verification").length,
         pending_edits: d.artist_profile_edit_requests.filter((e) => e.status === "pending_review").length,
         pending_contributions: d.legacy_contributions.filter((c) => c.status === "pending" || c.status === "under_review").length,
+        editorial_reviews_total: d.editorial_reviews.length,
       },
       analytics: {
         kma_play_starts: d.kma_listening_events.filter((e) => e.event_type === "play_start").length,
@@ -1636,7 +1830,7 @@ async function createServer() {
         ),
         note: "Audius-reported play counts are external snapshots and are never combined with KMA-originated listening events.",
       },
-      recent_audit: d.audit_records.slice(0, 15),
+      recent_audit: isAdminRole(actor.role) ? d.audit_records.slice(0, 15) : [],
     })
   })
 
@@ -1989,6 +2183,13 @@ async function createServer() {
       track.rights_status = "restricted"
     }
     track.updated_at = now
+    const review = kmaStore.recordEditorialReview({
+      entityType: "track",
+      entityId: track.id,
+      reviewerId: actor.id,
+      decision: mapStatusToReviewDecision(track.rights_status),
+      notes: `Rights declaration (${permission_scope}): ${ownership_summary}`,
+    })
     kmaStore.logAudit({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -1997,7 +2198,7 @@ async function createServer() {
       entityId: track.id,
       metadata: { permission_scope, rights_status: track.rights_status, rights_holder },
     })
-    res.status(201).json({ declaration, track })
+    res.status(201).json({ declaration, track, review })
   })
 
   app.post("/api/admin/tracks/:id/status", requireEditorial, (req, res) => {
@@ -2048,6 +2249,13 @@ async function createServer() {
     if (nextStatus === "published") track.published_at = now
     if (nextStatus === "unpublished" || nextStatus === "restricted") track.unpublished_at = now
     track.updated_at = now
+    const review = kmaStore.recordEditorialReview({
+      entityType: "track",
+      entityId: track.id,
+      reviewerId: actor.id,
+      decision: mapStatusToReviewDecision(nextStatus),
+      notes: String(req.body?.notes || `Track moved from ${previous} to ${nextStatus}.`),
+    })
     kmaStore.logAudit({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -2056,7 +2264,7 @@ async function createServer() {
       entityId: track.id,
       metadata: { from: previous, to: nextStatus, notes: req.body?.notes || "" },
     })
-    res.json({ track })
+    res.json({ track, review })
   })
 
   // Artists & Legacy Archive CRUD
@@ -2472,6 +2680,13 @@ async function createServer() {
       }
     }
 
+    const review = kmaStore.recordEditorialReview({
+      entityType: "artist_application",
+      entityId: application.id,
+      reviewerId: actor.id,
+      decision: mapStatusToReviewDecision(status),
+      notes: application.review_notes || `Artist application marked ${status}.`,
+    })
     kmaStore.logAudit({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -2480,7 +2695,7 @@ async function createServer() {
       entityId: application.id,
       metadata: { artist_name: application.artist_name },
     })
-    res.json({ application })
+    res.json({ application, review })
   })
 
   app.get("/api/admin/legacy-claims", requireEditorial, (_req, res) => {
@@ -2528,6 +2743,13 @@ async function createServer() {
       }
     }
 
+    const review = kmaStore.recordEditorialReview({
+      entityType: "legacy_claim",
+      entityId: claim.id,
+      reviewerId: actor.id,
+      decision: mapStatusToReviewDecision(status),
+      notes: claim.review_notes || `Legacy claim marked ${status}.`,
+    })
     kmaStore.logAudit({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -2536,7 +2758,7 @@ async function createServer() {
       entityId: claim.id,
       metadata: { artist_slug: claim.artist_slug },
     })
-    res.json({ claim })
+    res.json({ claim, review })
   })
 
   app.get("/api/admin/profile-edits", requireEditorial, (_req, res) => {
@@ -2572,6 +2794,13 @@ async function createServer() {
       }
     }
 
+    const review = kmaStore.recordEditorialReview({
+      entityType: "profile_edit",
+      entityId: edit.id,
+      reviewerId: actor.id,
+      decision: mapStatusToReviewDecision(status),
+      notes: edit.review_notes || `Profile edit request ${status}.`,
+    })
     kmaStore.logAudit({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -2580,7 +2809,7 @@ async function createServer() {
       entityId: edit.id,
       metadata: { artist_slug: edit.artist_slug },
     })
-    res.json({ edit })
+    res.json({ edit, review })
   })
 
   app.get("/api/admin/contributions", requireEditorial, (_req, res) => {
@@ -2603,6 +2832,13 @@ async function createServer() {
     contrib.review_notes = String(req.body?.review_notes || "")
     contrib.reviewed_by = actor.id
     contrib.reviewed_at = new Date().toISOString()
+    const review = kmaStore.recordEditorialReview({
+      entityType: "contribution",
+      entityId: contrib.id,
+      reviewerId: actor.id,
+      decision: mapStatusToReviewDecision(status),
+      notes: contrib.review_notes || `Contribution marked ${status}.`,
+    })
     kmaStore.logAudit({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -2611,10 +2847,19 @@ async function createServer() {
       entityId: contrib.id,
       metadata: { artist_slug: contrib.artist_slug, type: contrib.contribution_type },
     })
-    res.json({ contribution: contrib })
+    res.json({ contribution: contrib, review })
   })
 
-  app.get("/api/admin/audit", requireEditorial, (_req, res) => {
+  app.get("/api/admin/editorial-reviews", requireEditorial, (req, res) => {
+    const entityType = typeof req.query.entity_type === "string" ? req.query.entity_type.trim() : ""
+    const entityId = typeof req.query.entity_id === "string" ? req.query.entity_id.trim() : ""
+    let reviews = kmaStore.data.editorial_reviews
+    if (entityType) reviews = reviews.filter((r) => r.entity_type === entityType)
+    if (entityId) reviews = reviews.filter((r) => r.entity_id === entityId)
+    res.json({ editorial_reviews: reviews })
+  })
+
+  app.get("/api/admin/audit", requireAdmin, (_req, res) => {
     res.json({ audit_records: kmaStore.data.audit_records })
   })
 

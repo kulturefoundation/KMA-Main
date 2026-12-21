@@ -4,12 +4,20 @@ import crypto from "crypto"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import type {
   DuplicateMatch,
+  EditorialReviewDecision,
+  EditorialReviewEntityType,
   TrackEditorialStatus,
   TrackRightsStatus,
   UserRole,
   VerificationStatus,
 } from "./domain/catalogue.ts"
-import { hashPassword } from "./auth.ts"
+import { generateOpaqueToken, hashOpaqueToken, hashPassword } from "./auth.ts"
+import {
+  resolvePersistenceConfig,
+  SupabasePersistenceRepository,
+  type PersistenceConfig,
+  type PersistenceMode,
+} from "./persistence/adapter.ts"
 
 export interface DbUser {
   id: string
@@ -21,7 +29,8 @@ export interface DbUser {
 }
 
 export interface DbSession {
-  token: string
+  tokenHash: string
+  csrfToken: string
   userId: string
   createdAt: string
   expiresAt: string
@@ -332,6 +341,17 @@ export interface DbListeningEvent {
   user_id: string | null
   session_hash: string
   event_type: "play_start" | "play_30s" | "play_complete"
+  dedup_bucket?: string
+  created_at: string
+}
+
+export interface DbEditorialReview {
+  id: string
+  entity_type: EditorialReviewEntityType
+  entity_id: string
+  reviewer_id: string | null
+  decision: EditorialReviewDecision
+  notes: string
   created_at: string
 }
 
@@ -363,6 +383,7 @@ export interface KmaStoreData {
   legacy_contributions: DbLegacyContribution[]
   user_likes: DbLike[]
   kma_listening_events: DbListeningEvent[]
+  editorial_reviews: DbEditorialReview[]
   audit_records: DbAuditRecord[]
 }
 
@@ -388,6 +409,7 @@ function emptyStore(): KmaStoreData {
     legacy_contributions: [],
     user_likes: [],
     kma_listening_events: [],
+    editorial_reviews: [],
     audit_records: [],
   }
 }
@@ -396,25 +418,79 @@ export function createId(): string {
   return crypto.randomUUID()
 }
 
-export function createSupabaseAdminClient(): SupabaseClient | null {
-  const url = process.env.SUPABASE_URL
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+export function createSupabaseAdminClient(config?: PersistenceConfig): SupabaseClient | null {
+  const url = config ? config.supabaseUrl : process.env.SUPABASE_URL || null
+  const serviceKey = config ? config.supabaseServiceRoleKey : process.env.SUPABASE_SERVICE_ROLE_KEY || null
   if (!url || !serviceKey) return null
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 }
 
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
 export class KmaStore {
   data: KmaStoreData
+  readonly config: PersistenceConfig
   readonly supabase: SupabaseClient | null
-  readonly persistenceMode: "supabase_and_local_cache" | "local_file"
+  readonly repository: SupabasePersistenceRepository | null
+  readonly persistenceMode: PersistenceMode
+  private initialized = false
 
-  constructor() {
-    this.supabase = createSupabaseAdminClient()
-    this.persistenceMode = this.supabase ? "supabase_and_local_cache" : "local_file"
-    this.data = this.loadFromDisk()
-    this.ensureConfiguredAdmin()
+  constructor(env: Record<string, string | undefined> = process.env) {
+    this.config = resolvePersistenceConfig(env)
+    this.supabase = createSupabaseAdminClient(this.config)
+    this.repository = this.supabase ? new SupabasePersistenceRepository(this.supabase) : null
+    this.persistenceMode = this.config.mode
+
+    if (this.config.allowLocalFallback) {
+      this.data = this.loadFromDisk()
+      this.ensureConfiguredAdmin()
+      if (this.persistenceMode === "local_file") {
+        console.warn(
+          "[KMA] Running in development-only local_file mode (.kma-data/store.json). " +
+            "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to connect PostgreSQL."
+        )
+      }
+    } else {
+      this.data = emptyStore()
+    }
+  }
+
+  async init(): Promise<void> {
+    if (this.initialized) return
+    if (this.repository) {
+      await this.repository.hydrateStore(this.data)
+    }
+    this.pruneExpiredSessions()
+    this.initialized = true
+  }
+
+  private normalizeLoadedSessions(rawSessions: unknown): DbSession[] {
+    if (!Array.isArray(rawSessions)) return []
+    const now = Date.now()
+    const normalized: DbSession[] = []
+    for (const s of rawSessions as Array<Record<string, unknown>>) {
+      const expiresAt = typeof s.expiresAt === "string" ? s.expiresAt : ""
+      if (!expiresAt || Date.parse(expiresAt) <= now) continue
+      const userId = typeof s.userId === "string" ? s.userId : ""
+      if (!userId) continue
+      const tokenHash =
+        typeof s.tokenHash === "string" && s.tokenHash
+          ? s.tokenHash
+          : typeof s.token === "string" && s.token
+            ? hashOpaqueToken(s.token)
+            : ""
+      if (!tokenHash) continue
+      normalized.push({
+        tokenHash,
+        csrfToken: typeof s.csrfToken === "string" && s.csrfToken ? s.csrfToken : generateOpaqueToken(),
+        userId,
+        createdAt: typeof s.createdAt === "string" ? s.createdAt : new Date().toISOString(),
+        expiresAt,
+      })
+    }
+    return normalized
   }
 
   private loadFromDisk(): KmaStoreData {
@@ -422,7 +498,13 @@ export class KmaStore {
       if (fs.existsSync(STORE_FILE)) {
         const raw = fs.readFileSync(STORE_FILE, "utf8")
         const parsed = JSON.parse(raw) as Partial<KmaStoreData>
-        return { ...emptyStore(), ...parsed }
+        const merged: KmaStoreData = {
+          ...emptyStore(),
+          ...parsed,
+          sessions: this.normalizeLoadedSessions(parsed.sessions),
+          editorial_reviews: Array.isArray(parsed.editorial_reviews) ? parsed.editorial_reviews : [],
+        }
+        return merged
       }
     } catch (err) {
       console.error("Failed to read .kma-data/store.json, starting empty:", err)
@@ -431,6 +513,7 @@ export class KmaStore {
   }
 
   private ensureConfiguredAdmin(): void {
+    if (!this.config.allowLocalFallback) return
     const email = (process.env.KMA_ADMIN_EMAIL || "").trim().toLowerCase()
     const password = process.env.KMA_ADMIN_PASSWORD || ""
     if (!email || password.length < 8) return
@@ -456,14 +539,115 @@ export class KmaStore {
     this.save()
   }
 
-  save(): void {
-    try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true })
+  pruneExpiredSessions(): boolean {
+    const now = Date.now()
+    const before = this.data.sessions.length
+    this.data.sessions = this.data.sessions.filter((s) => Date.parse(s.expiresAt) > now)
+    return this.data.sessions.length !== before
+  }
+
+  createSession(userId: string): { token: string; csrfToken: string; session: DbSession } {
+    this.pruneExpiredSessions()
+    const token = generateOpaqueToken()
+    const csrfToken = generateOpaqueToken()
+    const session: DbSession = {
+      tokenHash: hashOpaqueToken(token),
+      csrfToken,
+      userId,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
+    }
+    this.data.sessions.push(session)
+    this.save({ skipRemoteSync: true })
+    return { token, csrfToken, session }
+  }
+
+  findSessionByToken(rawToken: string): DbSession | null {
+    const tokenHash = hashOpaqueToken(rawToken)
+    const session = this.data.sessions.find((s) => s.tokenHash === tokenHash)
+    if (!session) return null
+    if (Date.parse(session.expiresAt) <= Date.now()) {
+      this.revokeSessionByToken(rawToken)
+      return null
+    }
+    return session
+  }
+
+  revokeSessionByToken(rawToken: string): void {
+    const tokenHash = hashOpaqueToken(rawToken)
+    const before = this.data.sessions.length
+    this.data.sessions = this.data.sessions.filter((s) => s.tokenHash !== tokenHash)
+    if (this.data.sessions.length !== before) {
+      this.save({ skipRemoteSync: true })
+    }
+  }
+
+  save(options?: { skipRemoteSync?: boolean }): void {
+    if (this.config.allowLocalFallback) {
+      try {
+        if (!fs.existsSync(DATA_DIR)) {
+          fs.mkdirSync(DATA_DIR, { recursive: true })
+        }
+        // Never persist plaintext session tokens; sessions contain SHA-256 tokenHash only.
+        const payload = this.config.isProduction
+          ? { ...this.data, sessions: [] }
+          : this.data
+        fs.writeFileSync(STORE_FILE, JSON.stringify(payload, null, 2), "utf8")
+      } catch (err) {
+        console.error("Failed to persist KMA store:", err)
       }
-      fs.writeFileSync(STORE_FILE, JSON.stringify(this.data, null, 2), "utf8")
-    } catch (err) {
-      console.error("Failed to persist KMA store:", err)
+    }
+
+    if (this.repository && !options?.skipRemoteSync) {
+      void this.repository.syncCatalogueSnapshot(this.data).catch((err) => {
+        console.error("Supabase background catalogue sync failed:", err)
+      })
+    }
+  }
+
+  recordEditorialReview(params: {
+    entityType: EditorialReviewEntityType
+    entityId: string
+    reviewerId: string | null
+    decision: EditorialReviewDecision
+    notes?: string
+  }): DbEditorialReview {
+    const review: DbEditorialReview = {
+      id: createId(),
+      entity_type: params.entityType,
+      entity_id: params.entityId,
+      reviewer_id: params.reviewerId,
+      decision: params.decision,
+      notes: (params.notes || "").trim(),
+      created_at: new Date().toISOString(),
+    }
+    this.data.editorial_reviews.unshift(review)
+    if (this.data.editorial_reviews.length > 2000) {
+      this.data.editorial_reviews.length = 2000
+    }
+    this.save({ skipRemoteSync: true })
+    if (this.repository) {
+      void this.repository.insertEditorialReview(review)
+    }
+    return review
+  }
+
+  recordListeningEvent(params: {
+    event: DbListeningEvent
+    trackPlayCount: number
+    incrementPlayCount: boolean
+  }): void {
+    this.data.kma_listening_events.push(params.event)
+    if (this.data.kma_listening_events.length > 10000) {
+      this.data.kma_listening_events.splice(0, this.data.kma_listening_events.length - 10000)
+    }
+    this.save({ skipRemoteSync: true })
+    if (this.repository) {
+      void this.repository.insertListeningEventAndCount(
+        params.event,
+        params.trackPlayCount,
+        params.incrementPlayCount
+      )
     }
   }
 
@@ -489,9 +673,13 @@ export class KmaStore {
     if (this.data.audit_records.length > 500) {
       this.data.audit_records.length = 500
     }
-    this.save()
+    this.save({ skipRemoteSync: true })
+    if (this.repository) {
+      void this.repository.insertAuditRecord(record)
+    }
     return record
   }
 }
 
 export const kmaStore = new KmaStore()
+

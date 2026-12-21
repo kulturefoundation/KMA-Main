@@ -55,7 +55,7 @@ export default function Login() {
         const target =
           safeSignInReturnPath(result.redirect_to) ||
           safeSignInReturnPath(returnPath) ||
-          (result.user?.is_admin ? "/admin" : "/")
+          (result.user?.can_manage_catalogue || result.user?.is_admin ? "/admin" : "/")
         navigate(target, { replace: true })
       } else {
         toast({

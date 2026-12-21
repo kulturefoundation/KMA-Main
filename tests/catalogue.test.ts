@@ -4,12 +4,21 @@ import {
   buildSeparatedMetrics,
   canStreamPublicly,
   canTransitionTrackStatus,
+  DEFAULT_LISTENING_DEDUP_WINDOW_MS,
   detectDuplicates,
+  evaluateListeningEventDeduplication,
   evaluatePublishEligibility,
   isAdminRole,
   isEditorialRole,
+  mapStatusToReviewDecision,
   slugify,
 } from "../server/domain/catalogue.ts"
+import {
+  buildUserPayload,
+  hashOpaqueToken,
+  verifyCookieMutationCsrf,
+} from "../server/auth.ts"
+import { resolvePersistenceConfig } from "../server/persistence/adapter.ts"
 
 describe("KMA catalogue domain rules", () => {
   it("slugifies artist and release names safely", () => {
@@ -222,3 +231,176 @@ describe("KMA catalogue domain rules", () => {
     )
   })
 })
+
+describe("KMA Phase 1 core foundation safeguards", () => {
+  it("separates is_admin from can_manage_catalogue accurately in user payloads", () => {
+    const member = buildUserPayload({ id: "u1", email: "m@example.org", username: "m", role: "member" })
+    assert.equal(member.is_admin, false)
+    assert.equal(member.can_manage_catalogue, false)
+    assert.equal(member.is_creator, false)
+
+    const editor = buildUserPayload({ id: "u2", email: "e@example.org", username: "e", role: "editor" })
+    assert.equal(editor.is_admin, false)
+    assert.equal(editor.can_manage_catalogue, true)
+
+    const archivist = buildUserPayload({ id: "u3", email: "a@example.org", username: "a", role: "archivist" })
+    assert.equal(archivist.is_admin, false)
+    assert.equal(archivist.can_manage_catalogue, true)
+
+    const admin = buildUserPayload({ id: "u4", email: "ad@example.org", username: "ad", role: "admin" })
+    assert.equal(admin.is_admin, true)
+    assert.equal(admin.can_manage_catalogue, true)
+
+    const owner = buildUserPayload({ id: "u5", email: "o@example.org", username: "o", role: "owner" })
+    assert.equal(owner.is_admin, true)
+    assert.equal(owner.can_manage_catalogue, true)
+  })
+
+  it("fails fast in production when Supabase configuration is missing", () => {
+    assert.throws(
+      () => resolvePersistenceConfig({ NODE_ENV: "production" }),
+      /missing required Supabase configuration/
+    )
+    assert.throws(
+      () => resolvePersistenceConfig({ NODE_ENV: "production", SUPABASE_URL: "https://example.supabase.co" }),
+      /SUPABASE_SERVICE_ROLE_KEY/
+    )
+
+    const prodOk = resolvePersistenceConfig({
+      NODE_ENV: "production",
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder",
+    })
+    assert.equal(prodOk.mode, "supabase")
+    assert.equal(prodOk.allowLocalFallback, false)
+
+    const devLocal = resolvePersistenceConfig({ NODE_ENV: "development" })
+    assert.equal(devLocal.mode, "local_file")
+    assert.equal(devLocal.allowLocalFallback, true)
+
+    const devSupabase = resolvePersistenceConfig({
+      NODE_ENV: "development",
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder",
+    })
+    assert.equal(devSupabase.mode, "supabase_and_local_cache")
+  })
+
+  it("hashes session tokens deterministically without storing plaintext", () => {
+    const raw = "opaque-session-token-sample"
+    const digest = hashOpaqueToken(raw)
+    assert.notEqual(digest, raw)
+    assert.equal(digest.length, 64)
+    assert.equal(hashOpaqueToken(raw), digest)
+  })
+
+  it("enforces CSRF/same-origin checks on cookie-authenticated mutations only", () => {
+    assert.equal(
+      verifyCookieMutationCsrf({ method: "GET", authVia: "cookie" }).allowed,
+      true
+    )
+    assert.equal(
+      verifyCookieMutationCsrf({ method: "POST", authVia: "bearer" }).allowed,
+      true
+    )
+    assert.equal(
+      verifyCookieMutationCsrf({
+        method: "POST",
+        authVia: "cookie",
+        csrfHeader: "tok-123",
+        expectedCsrfToken: "tok-123",
+      }).allowed,
+      true
+    )
+    assert.equal(
+      verifyCookieMutationCsrf({
+        method: "POST",
+        authVia: "cookie",
+        csrfHeader: "wrong",
+        expectedCsrfToken: "tok-123",
+        originHeader: "https://evil.example",
+        hostHeader: "kma.example",
+      }).allowed,
+      false
+    )
+    assert.equal(
+      verifyCookieMutationCsrf({
+        method: "POST",
+        authVia: "cookie",
+        originHeader: "https://kma.example",
+        hostHeader: "kma.example",
+      }).allowed,
+      true
+    )
+    assert.equal(
+      verifyCookieMutationCsrf({
+        method: "POST",
+        authVia: "cookie",
+      }).allowed,
+      false
+    )
+  })
+
+  it("deduplicates listening events within the active window across endpoints", () => {
+    const t0 = Date.parse("2026-12-21T10:00:00.000Z")
+    const existing = [
+      {
+        track_id: "track-1",
+        session_hash: "sess-a",
+        event_type: "play_start" as const,
+        created_at: new Date(t0).toISOString(),
+      },
+    ]
+
+    const repeatSoon = evaluateListeningEventDeduplication({
+      existingEvents: existing,
+      trackId: "track-1",
+      sessionHash: "sess-a",
+      eventType: "play_start",
+      nowMs: t0 + 60_000,
+    })
+    assert.equal(repeatSoon.accepted, false)
+    assert.equal(repeatSoon.incrementPlayCount, false)
+
+    const differentEvent = evaluateListeningEventDeduplication({
+      existingEvents: existing,
+      trackId: "track-1",
+      sessionHash: "sess-a",
+      eventType: "play_30s",
+      nowMs: t0 + 35_000,
+    })
+    assert.equal(differentEvent.accepted, true)
+    assert.equal(differentEvent.incrementPlayCount, false)
+
+    const differentSession = evaluateListeningEventDeduplication({
+      existingEvents: existing,
+      trackId: "track-1",
+      sessionHash: "sess-b",
+      eventType: "play_start",
+      nowMs: t0 + 60_000,
+    })
+    assert.equal(differentSession.accepted, true)
+    assert.equal(differentSession.incrementPlayCount, true)
+
+    const afterWindow = evaluateListeningEventDeduplication({
+      existingEvents: existing,
+      trackId: "track-1",
+      sessionHash: "sess-a",
+      eventType: "play_start",
+      nowMs: t0 + DEFAULT_LISTENING_DEDUP_WINDOW_MS + 1000,
+    })
+    assert.equal(afterWindow.accepted, true)
+    assert.equal(afterWindow.incrementPlayCount, true)
+  })
+
+  it("maps lifecycle and review statuses to valid editorial_reviews decisions", () => {
+    assert.equal(mapStatusToReviewDecision("approved"), "approve")
+    assert.equal(mapStatusToReviewDecision("published"), "publish")
+    assert.equal(mapStatusToReviewDecision("unpublished"), "unpublish")
+    assert.equal(mapStatusToReviewDecision("restricted"), "restrict")
+    assert.equal(mapStatusToReviewDecision("disputed"), "restrict")
+    assert.equal(mapStatusToReviewDecision("rejected"), "reject")
+    assert.equal(mapStatusToReviewDecision("organised"), "request_changes")
+  })
+})
+

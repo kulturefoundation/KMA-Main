@@ -62,6 +62,8 @@ const TABS = [
 
 export default function KmaEditorialAdmin() {
   const { currentUser } = useAuthStore()
+  const isAdmin = Boolean(currentUser?.is_admin)
+  const visibleTabs = isAdmin ? TABS : TABS.filter((t) => t.id !== "audit")
   const [tab, setTab] = useState("overview")
   const [notice, setNotice] = useState({ type: "", text: "" })
   const [loading, setLoading] = useState(false)
@@ -131,7 +133,7 @@ export default function KmaEditorialAdmin() {
         apiJson("/api/admin/legacy-claims"),
         apiJson("/api/admin/profile-edits"),
         apiJson("/api/admin/contributions"),
-        apiJson("/api/admin/audit"),
+        isAdmin ? apiJson("/api/admin/audit") : Promise.resolve({ audit_records: [] }),
         apiJson("/api/admin/analytics"),
       ])
       setOverview(ov)
@@ -155,7 +157,7 @@ export default function KmaEditorialAdmin() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [isAdmin])
 
   useEffect(() => {
     loadAll()
@@ -441,7 +443,7 @@ export default function KmaEditorialAdmin() {
           </div>
         </div>
         <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-6">
-          {TABS.map((item) => (
+          {visibleTabs.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -567,27 +569,29 @@ export default function KmaEditorialAdmin() {
               </div>
             </div>
 
-            <div className="border border-[#2a2720] bg-[#12110e] p-6">
-              <div className="flex items-center justify-between">
-                <h2 className="font-serif text-2xl">Recent Editorial Audit Trail</h2>
-                <span className="font-mono text-[11px] text-[#8c8577]">Persistence: {overview.persistence}</span>
-              </div>
-              {overview.recent_audit.length === 0 ? (
-                <p className="mt-4 text-sm text-[#8c8577]">No administrative actions recorded yet.</p>
-              ) : (
-                <div className="mt-4 divide-y divide-[#222019] text-xs">
-                  {overview.recent_audit.map((a) => (
-                    <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                      <div>
-                        <span className="font-mono text-[#e6c98b]">{a.action}</span>
-                        <span className="ml-2 text-[#8c8577]">{a.entity_type} · {a.entity_id}</span>
-                      </div>
-                      <span className="text-[#706a5e]">{a.actor_email || "system"} · {new Date(a.created_at).toLocaleString()}</span>
-                    </div>
-                  ))}
+            {isAdmin && (
+              <div className="border border-[#2a2720] bg-[#12110e] p-6">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-serif text-2xl">Recent Editorial Audit Trail</h2>
+                  <span className="font-mono text-[11px] text-[#8c8577]">Persistence: {overview.persistence}</span>
                 </div>
-              )}
-            </div>
+                {overview.recent_audit.length === 0 ? (
+                  <p className="mt-4 text-sm text-[#8c8577]">No administrative actions recorded yet.</p>
+                ) : (
+                  <div className="mt-4 divide-y divide-[#222019] text-xs">
+                    {overview.recent_audit.map((a) => (
+                      <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                        <div>
+                          <span className="font-mono text-[#e6c98b]">{a.action}</span>
+                          <span className="ml-2 text-[#8c8577]">{a.entity_type} · {a.entity_id}</span>
+                        </div>
+                        <span className="text-[#706a5e]">{a.actor_email || "system"} · {new Date(a.created_at).toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -1260,7 +1264,7 @@ export default function KmaEditorialAdmin() {
         )}
 
         {/* AUDIT LOG */}
-        {tab === "audit" && (
+        {tab === "audit" && isAdmin && (
           <div className="border border-[#2a2720] bg-[#12110e] p-6">
             <h2 className="font-serif text-2xl">Editorial Audit Log ({audit.length})</h2>
             <div className="mt-4 divide-y divide-[#222019] text-xs">
