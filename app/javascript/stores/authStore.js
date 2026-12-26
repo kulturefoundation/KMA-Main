@@ -62,7 +62,8 @@ const useAuthStore = create((set, get) => ({
 
       if (requestId !== authRequestId) return
       
-      if (response.ok) {
+      const contentType = response?.headers?.get?.('content-type') || ''
+      if (response.ok && contentType.includes('application/json')) {
         const newCsrfToken = response.headers.get("X-CSRF-Token")
         if (newCsrfToken) {
           get().updateCsrfToken(newCsrfToken)

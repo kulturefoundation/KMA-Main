@@ -99,11 +99,17 @@ export default function Home() {
             get("/home/stories.json", { responseKind: "json" }),
           ])
 
-        const artistsJson = artistsRes.ok ? await artistsRes.json : { artists: [] }
-        const tracksJson = tracksRes.ok ? await tracksRes.json : { tracks: [] }
-        const releasesJson = releasesRes.ok ? await releasesRes.json : { collection: [] }
-        const playlistsJson = playlistsRes.ok ? await playlistsRes.json : { collection: [] }
-        const storiesJson = storiesRes.ok ? await storiesRes.json : { collection: [] }
+        const readJsonSafe = async (res, fallback) => {
+          const contentType = res?.headers?.get?.("content-type") || ""
+          if (!res?.ok || !contentType.includes("application/json")) return fallback
+          return await res.json
+        }
+
+        const artistsJson = await readJsonSafe(artistsRes, { artists: [] })
+        const tracksJson = await readJsonSafe(tracksRes, { tracks: [] })
+        const releasesJson = await readJsonSafe(releasesRes, { collection: [] })
+        const playlistsJson = await readJsonSafe(playlistsRes, { collection: [] })
+        const storiesJson = await readJsonSafe(storiesRes, { collection: [] })
 
         if (cancelled) return
         const allArtists = Array.isArray(artistsJson.artists) ? artistsJson.artists : []

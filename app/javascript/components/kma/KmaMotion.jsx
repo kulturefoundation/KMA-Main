@@ -3,6 +3,11 @@ import { motion } from "framer-motion"
 import { Disc3 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
+import heroStudioImg from "../../../../src/assets/images/kma_hero_studio_1797855746314.jpg"
+import percussionImg from "../../../../src/assets/images/kma_heritage_percussion_1797855745091.jpg"
+import listeningArchiveImg from "../../../../src/assets/images/kma_listening_archive_1797855747968.jpg"
+import acousticStringsImg from "../../../../src/assets/images/kma_acoustic_strings_1797855746735.jpg"
+
 /**
  * Shared KMA Heritage Sounds motion curve — weighted, unhurried, editorial.
  */
@@ -12,10 +17,10 @@ export const KMA_EASE = [0.22, 1, 0.36, 1]
  * Generated atmospheric East African music & heritage photography assets.
  */
 export const KMA_ASSETS = {
-  heroStudio: "/src/assets/images/kma_hero_studio_1797855746314.jpg",
-  percussion: "/src/assets/images/kma_heritage_percussion_1797855745091.jpg",
-  listeningArchive: "/src/assets/images/kma_listening_archive_1797855747968.jpg",
-  acousticStrings: "/src/assets/images/kma_acoustic_strings_1797855746735.jpg",
+  heroStudio: heroStudioImg,
+  percussion: percussionImg,
+  listeningArchive: listeningArchiveImg,
+  acousticStrings: acousticStringsImg,
   brandMark: "/logo.png",
 }
 
