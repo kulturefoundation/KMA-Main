@@ -130,7 +130,7 @@ export default function RadioPage() {
 
   const shareRadio = async () => {
     const shareData = {
-      title: `${stationName} — Rauversion Radio`,
+      title: `${stationName} — KMA Heritage Sounds Radio`,
       text: `${nowPlaying.artist} — ${nowPlaying.title}`,
       url: window.location.href,
     }
@@ -159,7 +159,7 @@ export default function RadioPage() {
       <main className="radio-page radio-page--empty">
         <Radio aria-hidden="true" />
         <p>404 / Signal not found</p>
-        <Link to="/">Return to Rauversion</Link>
+        <Link to="/">Return to KMA Heritage Sounds</Link>
       </main>
     )
   }

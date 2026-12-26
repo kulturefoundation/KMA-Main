@@ -31,6 +31,7 @@ import {
 import { cn } from "@/lib/utils";
 import I18n from "@/stores/locales";
 import useAudioStore from "@/stores/audioStore";
+import { KMA_ASSETS } from "@/components/kma/KmaMotion";
 
 const EMPTY_FACETS = {
   genres: [],
@@ -67,7 +68,7 @@ const SORT_OPTIONS = [
 ];
 
 const RANDOM_SORT = "random";
-const MISSING_TRANSLATION = "__rauversion_missing_translation__";
+const MISSING_TRANSLATION = "__kma_missing_translation__";
 
 function buildRandomSeed() {
   return Math.random().toString(36).slice(2, 10);
@@ -94,16 +95,15 @@ const ACTIVE_FILTER_LABEL_KEYS = {
 
 function LoadingSkeleton() {
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-8 md:py-20">
+    <div className="min-h-screen bg-[var(--kma-canvas)] text-[var(--kma-ink)]">
+      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 md:py-16">
         <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-          <Skeleton className="h-[320px] rounded-[32px] bg-muted/40" />
-          <Skeleton className="h-[320px] rounded-[32px] bg-muted/40" />
+          <Skeleton className="h-[300px] rounded-none bg-[var(--kma-surface-raised)]" />
+          <Skeleton className="h-[300px] rounded-none bg-[var(--kma-surface-raised)]" />
         </div>
-        <Skeleton className="mt-8 h-[220px] rounded-[32px] bg-muted/40" />
-        <div className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-10 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {[...Array(6)].map((_, index) => (
-            <Skeleton key={index} className="h-[320px] rounded-[28px] bg-muted/40" />
+            <Skeleton key={index} className="h-[300px] rounded-none bg-[var(--kma-surface-raised)]" />
           ))}
         </div>
       </div>
@@ -139,13 +139,13 @@ function FilterPill({ active, children, count, onClick }) {
 
 function StatCard({ icon: Icon, label, value, hint }) {
   return (
-    <div className="rounded-[28px] border border-border bg-card/90 p-5 dark:border-white/10 dark:bg-white/[0.04]">
-      <div className="mb-4 flex items-center justify-between">
-        <span className="text-xs uppercase tracking-[0.28em] text-muted-foreground dark:text-white/45">{label}</span>
-        <Icon className="h-4 w-4 text-primary" />
+    <div className="border border-[var(--kma-line)] bg-[var(--kma-surface)] p-5">
+      <div className="mb-3 flex items-center justify-between">
+        <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-[var(--kma-ink-muted)]">{label}</span>
+        <Icon className="h-4 w-4 text-[var(--kma-brass)]" />
       </div>
-      <div className="text-3xl font-black tracking-tight text-foreground dark:text-white">{value}</div>
-      <p className="mt-2 text-sm text-muted-foreground dark:text-white/55">{hint}</p>
+      <div className="font-serif text-3xl font-normal tracking-tight text-[var(--kma-ink)]">{value}</div>
+      <p className="mt-1.5 text-xs leading-5 text-[var(--kma-ink-secondary)]">{hint}</p>
     </div>
   );
 }
@@ -232,66 +232,49 @@ function DiscoveryTrackCard({ track, onBeforePlay = null }) {
     }
   };
 
+  const metaParts = [track.genre, track.bpm ? `${track.bpm} BPM` : null, track.language].filter(Boolean);
+
   return (
-    <article className="group min-w-[240px] flex-1 overflow-hidden rounded-[28px] border border-border bg-card transition-all duration-300 hover:-translate-y-1 hover:border-foreground/20 dark:border-white/10 dark:bg-[#0b0b0d] dark:hover:border-white/20">
+    <article className="group min-w-[240px] flex-1 overflow-hidden border border-[var(--kma-line)] bg-[var(--kma-surface)] transition-colors duration-300 hover:border-[var(--kma-brass)]/75">
       <Link to={`/tracks/${track.slug}`} className="block">
-        <div className="relative aspect-[4/3] overflow-hidden">
+        <div className="relative aspect-[4/3] overflow-hidden bg-[var(--kma-surface-raised)]">
           <img
             src={track.cover_url.cropped_image}
             alt={track.title}
-            className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
-          <div className="absolute left-4 top-4 flex flex-wrap gap-2">
-            {track.genre ? <Badge className="bg-white text-black hover:bg-white">{track.genre}</Badge> : null}
-            {track.bpm ? (
-              <Badge variant="outline" className="border-white/20 bg-black/40 text-white">
-                {track.bpm} BPM
-              </Badge>
-            ) : null}
-          </div>
-          <div className="absolute right-4 top-4 z-10">
+          <div className="absolute inset-0 bg-gradient-to-t from-[#090908]/90 via-[#090908]/30 to-transparent" />
+          <div className="absolute right-3.5 bottom-3.5 z-10">
             <button
               onClick={handlePlay}
-              className="flex h-12 w-12 items-center justify-center rounded-full border border-white/40 bg-white/88 text-slate-900 backdrop-blur transition-all hover:scale-105 hover:border-white/70 hover:bg-white dark:border-white/15 dark:bg-black/55 dark:text-white dark:hover:border-white/30 dark:hover:bg-black/75"
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--kma-brass)] text-[var(--kma-brass-ink)] shadow-md transition-transform hover:scale-105 hover:bg-[var(--kma-brass-strong)]"
               aria-label={shouldShowPause ? t("player.pause_track", { title: track.title }) : t("player.play_track", { title: track.title })}
             >
-              {shouldShowPause ? <Pause className="h-5 w-5 fill-current" /> : <Play className="h-5 w-5 fill-current" />}
+              {shouldShowPause ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 translate-x-[1px] fill-current" />}
             </button>
           </div>
-          <div className="absolute inset-x-0 bottom-0 p-4">
-            <h3 className="text-xl font-black tracking-tight text-white">{track.title}</h3>
-            <p className="mt-1 text-sm font-mono text-white/65">@{track.user.username}</p>
+          <div className="absolute inset-x-4 bottom-4 pr-14">
+            <h3 className="truncate font-serif text-2xl font-normal leading-tight text-[#f5efe3]">{track.title}</h3>
+            <p className="mt-0.5 truncate text-xs text-[#cac2b2]">{track.user.username}</p>
           </div>
         </div>
       </Link>
 
       <Link to={`/tracks/${track.slug}`} className="block">
-        <div className="space-y-3 p-4">
-          <p className="line-clamp-2 text-sm text-muted-foreground dark:text-white/65">
+        <div className="space-y-2.5 p-4">
+          {metaParts.length > 0 && (
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kma-brass)]">
+              {metaParts.join(" · ")}
+            </p>
+          )}
+          <p className="line-clamp-2 text-sm leading-6 text-[var(--kma-ink-secondary)]">
             {buildTrackSummary(track, t)}
           </p>
-
-          <div className="flex flex-wrap gap-2">
-            {mood ? (
-              <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:bg-[#16181f] dark:text-[#c7d2fe]">
-                {mood}
-              </span>
-            ) : null}
-            {subgenres.map((item) => (
-              <span
-                key={`${track.id}-${item}`}
-                className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground dark:bg-white/5 dark:text-white/70"
-              >
-                {item}
-              </span>
-            ))}
-            {track.language ? (
-              <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground dark:bg-white/5 dark:text-white/70">
-                {track.language}
-              </span>
-            ) : null}
-          </div>
+          {(mood || subgenres.length > 0) && (
+            <p className="truncate text-xs text-[var(--kma-ink-muted)]">
+              {[mood, ...subgenres].filter(Boolean).join(" · ")}
+            </p>
+          )}
         </div>
       </Link>
     </article>
@@ -304,11 +287,11 @@ function DiscoveryShelf({ section, filterKey, activeValue, onSelect, onPrepareQu
   if (!section?.items?.length) return null;
 
   return (
-    <section className="space-y-8 rounded-[32px] border border-border bg-card/90 p-6 md:p-8 dark:border-white/10 dark:bg-[#09090b]">
+    <section className="space-y-8 border border-[var(--kma-line)] bg-[var(--kma-surface)] p-6 md:p-8">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
-          <p className="text-xs uppercase tracking-[0.28em] text-primary">{t("shelf.eyebrow")}</p>
-          <h2 className="mt-2 text-3xl font-black tracking-tight text-foreground dark:text-white">{section.title}</h2>
+          <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[var(--kma-brass)]">{t("shelf.eyebrow")}</p>
+          <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-[var(--kma-ink)]">{section.title}</h2>
         </div>
         <p className="max-w-xl text-sm text-muted-foreground dark:text-white/55">
           {t("shelf.description")}
@@ -688,16 +671,18 @@ export default function TracksIndex({ mode = "tracks", endpoint = "/tracks.json"
             <motion.div
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
-              className="rounded-[32px] border border-border bg-background/80 p-6 backdrop-blur md:p-8 dark:border-white/10 dark:bg-black/30"
+              className="border border-[var(--kma-line)] bg-[var(--kma-surface)]/92 p-6 backdrop-blur md:p-8"
             >
-              <Badge className="border-none bg-primary px-3 py-1 text-primary-foreground hover:bg-primary/90">
-                {t("hero.badge")}
-              </Badge>
-              <h1 className="mt-5 max-w-4xl text-4xl font-black tracking-[-0.05em] text-foreground dark:text-white md:text-6xl">
-                {t("hero.title")}
+              <p className="text-[11px] font-medium uppercase tracking-[0.24em] text-[var(--kma-brass)]">
+                Explore · KMA Heritage Sounds
+              </p>
+              <h1 className="mt-4 max-w-4xl font-serif text-4xl font-normal leading-[1.04] tracking-[-0.02em] text-[var(--kma-ink)] md:text-6xl">
+                {mode === "dj_sets" ? t("hero.title") : "Discover East African sound."}
               </h1>
-              <p className="mt-5 max-w-2xl text-base leading-7 text-muted-foreground dark:text-white/65 md:text-lg">
-                {t("hero.description")}
+              <p className="mt-4 max-w-2xl text-base leading-7 text-[var(--kma-ink-secondary)]">
+                {mode === "dj_sets"
+                  ? t("hero.description")
+                  : "Browse curated tracks across genres, languages, and regions — every recording paired with its artist and cultural story."}
               </p>
 
               <form onSubmit={handleSearchSubmit} className="mt-8 space-y-4">
@@ -708,17 +693,17 @@ export default function TracksIndex({ mode = "tracks", endpoint = "/tracks.json"
                       value={draftQuery}
                       onChange={(event) => setDraftQuery(event.target.value)}
                       placeholder={t("hero.search_placeholder")}
-                      className="h-12 rounded-full border-border bg-card pl-11 text-foreground placeholder:text-muted-foreground dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-white/35"
+                      className="h-12 rounded-none border-[var(--kma-line-strong)] bg-[var(--kma-surface-sunken)] pl-11 text-[var(--kma-ink)] placeholder:text-[var(--kma-ink-muted)] focus-visible:border-[var(--kma-brass)] focus-visible:ring-0"
                     />
                   </div>
 
                   <select
                     value={activeFilters.sort || "featured"}
                     onChange={(event) => setSort(event.target.value)}
-                    className="h-12 rounded-full border border-border bg-card px-4 text-sm text-foreground outline-none dark:border-white/10 dark:bg-white/5 dark:text-white"
+                    className="h-12 rounded-none border border-[var(--kma-line-strong)] bg-[var(--kma-surface-sunken)] px-4 text-sm text-[var(--kma-ink)] outline-none focus:border-[var(--kma-brass)]"
                   >
                     {SORT_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value} className="bg-white text-slate-900 dark:bg-black dark:text-white">
+                      <option key={option.value} value={option.value} className="bg-[#11100e] text-[#f5efe3]">
                         {t(option.labelKey)}
                       </option>
                     ))}
@@ -726,7 +711,7 @@ export default function TracksIndex({ mode = "tracks", endpoint = "/tracks.json"
 
                   <Button
                     type="submit"
-                    className="h-12 rounded-full bg-primary px-6 text-primary-foreground hover:bg-primary/90"
+                    className="h-12 rounded-none bg-[var(--kma-brass)] px-6 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--kma-brass-ink)] hover:bg-[var(--kma-brass-strong)]"
                   >
                     {t("hero.search_button")}
                   </Button>
@@ -763,7 +748,7 @@ export default function TracksIndex({ mode = "tracks", endpoint = "/tracks.json"
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.08 }}
-              className="overflow-hidden rounded-[32px] border border-border bg-card dark:border-white/10 dark:bg-[#0b0b0e]"
+              className="overflow-hidden border border-[var(--kma-line)] bg-[var(--kma-surface)]"
             >
               {highlightedPlaylist && showSupplemental ? (
                 <Link to={`/playlists/${highlightedPlaylist.slug}`} className="block h-full">
@@ -773,17 +758,17 @@ export default function TracksIndex({ mode = "tracks", endpoint = "/tracks.json"
                       alt={highlightedPlaylist.title}
                       className="absolute inset-0 h-full w-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/60 to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#090908] via-[#090908]/60 to-transparent" />
                     <div className="absolute inset-0 flex flex-col justify-end p-6">
-                      <p className="text-xs uppercase tracking-[0.28em] text-primary">{t("highlighted_playlist.eyebrow")}</p>
-                      <h2 className="mt-3 text-3xl font-black tracking-tight text-white">
+                      <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[#d2b066]">{t("highlighted_playlist.eyebrow")}</p>
+                      <h2 className="mt-3 font-serif text-3xl font-normal tracking-tight text-[#f5efe3]">
                         {highlightedPlaylist.title}
                       </h2>
-                      <p className="mt-3 max-w-md text-sm leading-6 text-white/70">
+                      <p className="mt-3 max-w-md text-sm leading-6 text-[#cac2b2]">
                         {truncate(highlightedPlaylist.description || t("highlighted_playlist.fallback_description"), 120)}
                       </p>
                       <div className="mt-6">
-                        <span className="inline-flex rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm text-white">
+                        <span className="inline-flex border border-[#d2b066]/70 bg-[#090908]/45 px-4 py-2 text-[11px] font-medium uppercase tracking-[0.16em] text-[#e4c785]">
                           {t("highlighted_playlist.open_release")}
                         </span>
                       </div>
@@ -791,29 +776,38 @@ export default function TracksIndex({ mode = "tracks", endpoint = "/tracks.json"
                   </div>
                 </Link>
               ) : (
-                <div className="flex h-full min-h-[320px] flex-col justify-between p-6 md:p-8">
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.28em] text-primary">{t("fallback_panel.eyebrow")}</p>
-                    <h2 className="mt-3 text-3xl font-black tracking-tight text-foreground dark:text-white">{t("fallback_panel.title")}</h2>
+                <div className="flex h-full min-h-[320px] flex-col">
+                  <div className="aspect-[16/9] w-full overflow-hidden border-b border-[var(--kma-line)]">
+                    <img
+                      src={KMA_ASSETS.acousticStrings}
+                      alt="Handcrafted East African stringed instrument"
+                      className="h-full w-full object-cover opacity-90"
+                    />
                   </div>
-                  <div className="space-y-4">
-                    <div className="rounded-[28px] border border-border bg-muted/50 p-4 dark:border-white/10 dark:bg-white/[0.03]">
-                      <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground dark:text-white/65">
-                        <SlidersHorizontal className="h-4 w-4 text-primary" />
-                        {t("fallback_panel.genre_mood_title")}
-                      </div>
-                      <p className="text-sm leading-6 text-muted-foreground dark:text-white/55">
-                        {t("fallback_panel.genre_mood_description")}
-                      </p>
+                  <div className="flex flex-1 flex-col justify-between p-6">
+                    <div>
+                      <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[var(--kma-brass)]">{t("fallback_panel.eyebrow")}</p>
+                      <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-[var(--kma-ink)]">{t("fallback_panel.title")}</h2>
                     </div>
-                    <div className="rounded-[28px] border border-border bg-muted/50 p-4 dark:border-white/10 dark:bg-white/[0.03]">
-                      <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground dark:text-white/65">
-                        <Mic2 className="h-4 w-4 text-primary" />
-                        {t("fallback_panel.ranking_title")}
+                    <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+                      <div className="border border-[var(--kma-line)] bg-[var(--kma-surface-raised)] p-3.5">
+                        <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.14em] text-[var(--kma-ink)]">
+                          <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--kma-brass)]" />
+                          {t("fallback_panel.genre_mood_title")}
+                        </div>
+                        <p className="text-xs leading-5 text-[var(--kma-ink-secondary)]">
+                          {t("fallback_panel.genre_mood_description")}
+                        </p>
                       </div>
-                      <p className="text-sm leading-6 text-muted-foreground dark:text-white/55">
-                        {t("fallback_panel.ranking_description")}
-                      </p>
+                      <div className="border border-[var(--kma-line)] bg-[var(--kma-surface-raised)] p-3.5">
+                        <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.14em] text-[var(--kma-ink)]">
+                          <Mic2 className="h-3.5 w-3.5 text-[var(--kma-brass)]" />
+                          {t("fallback_panel.ranking_title")}
+                        </div>
+                        <p className="text-xs leading-5 text-[var(--kma-ink-secondary)]">
+                          {t("fallback_panel.ranking_description")}
+                        </p>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -824,11 +818,11 @@ export default function TracksIndex({ mode = "tracks", endpoint = "/tracks.json"
       </section>
 
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-8 md:py-8">
-        <div className="rounded-[28px] border border-border bg-card/90 p-4 dark:border-white/10 dark:bg-[#09090b]">
+        <div className="border border-[var(--kma-line)] bg-[var(--kma-surface)] p-5">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
-              <p className="text-xs uppercase tracking-[0.28em] text-primary">{t("filters.eyebrow")}</p>
-              <h2 className="mt-1 text-lg font-bold tracking-tight text-foreground dark:text-white md:text-xl">
+              <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[var(--kma-brass)]">{t("filters.eyebrow")}</p>
+              <h2 className="mt-1 font-serif text-2xl font-normal tracking-tight text-[var(--kma-ink)]">
                 {t("filters.title")}
               </h2>
             </div>
@@ -925,11 +919,11 @@ export default function TracksIndex({ mode = "tracks", endpoint = "/tracks.json"
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-8 md:py-12">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
-            <p className="text-xs uppercase tracking-[0.28em] text-primary">{t("results.eyebrow")}</p>
-            <h2 className="mt-2 text-3xl font-black tracking-tight text-foreground dark:text-white">
+            <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[var(--kma-brass)]">{t("results.eyebrow")}</p>
+            <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-[var(--kma-ink)] sm:text-4xl">
               {hasActiveFilters ? t("results.filtered_title") : t("results.default_title")}
             </h2>
-            <p className="mt-2 text-sm text-muted-foreground dark:text-white/55">
+            <p className="mt-2 text-sm text-[var(--kma-ink-secondary)]">
               {t("results.summary", { count: meta.total_count || 0 })}
             </p>
           </div>
@@ -998,14 +992,14 @@ export default function TracksIndex({ mode = "tracks", endpoint = "/tracks.json"
             subtitle={t("curated_playlists.subtitle")}
           />
 
-          <section className="bg-muted/40 px-4 py-16 sm:px-8 md:py-24 dark:bg-white/[0.03]">
+          <section className="border-t border-[var(--kma-line)] bg-[var(--kma-surface-sunken)] px-4 py-16 sm:px-8 md:py-20">
             <div className="mx-auto max-w-7xl">
               <div className="mb-12 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
                 <div>
-                  <p className="text-xs uppercase tracking-[0.28em] text-primary">{t("labels.eyebrow")}</p>
-                  <h2 className="mt-2 text-4xl font-black tracking-tight text-foreground dark:text-white">{t("labels.title")}</h2>
+                  <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[var(--kma-brass)]">{t("labels.eyebrow")}</p>
+                  <h2 className="mt-2 font-serif text-4xl font-normal tracking-tight text-[var(--kma-ink)]">{t("labels.title")}</h2>
                 </div>
-                <p className="max-w-xl text-sm text-muted-foreground dark:text-white/55">
+                <p className="max-w-xl text-sm text-[var(--kma-ink-secondary)]">
                   {t("labels.subtitle")}
                 </p>
               </div>

@@ -25,7 +25,7 @@ export default function PlaylistCard({ playlist, skipCover, children }) {
           <ShareDialog
             url={shareUrl}
             title={playlist.title}
-            description={`Listen to ${playlist.title} by ${getUserDisplayName(playlist.user)} on Rauversion`}
+            description={`Listen to ${playlist.title} by ${getUserDisplayName(playlist.user)} on KMA Heritage Sounds`}
           />
         </div>
       </div>

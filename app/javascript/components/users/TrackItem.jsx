@@ -134,7 +134,7 @@ export default function TrackItem({
               target="_blank"
               rel="noopener noreferrer"
               className="text-brand-500 hover:underline"
-            >Rauversion.com</a>
+            >KMA Heritage Sounds.com</a>
           </p>}
         </div>
       </div>

@@ -232,7 +232,7 @@ export default function PlaylistComponent({
                 className="rounded-full border px-4 py-1.5 text-xs font-semibold text-[var(--playlist-text)] transition hover:scale-105"
                 style={{ borderColor: palette.border }}
               >
-                Listen on Rauversion
+                Listen on KMA Heritage Sounds
               </a>
             )}
           </div>

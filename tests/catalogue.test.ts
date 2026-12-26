@@ -8,9 +8,11 @@ import {
   detectDuplicates,
   evaluateListeningEventDeduplication,
   evaluatePublishEligibility,
+  findMatchingArtistProfile,
   isAdminRole,
   isEditorialRole,
   mapStatusToReviewDecision,
+  reconcileProviderTrackSnapshot,
   slugify,
 } from "../server/domain/catalogue.ts"
 import {
@@ -19,6 +21,13 @@ import {
   verifyCookieMutationCsrf,
 } from "../server/auth.ts"
 import { resolvePersistenceConfig } from "../server/persistence/adapter.ts"
+import {
+  AudiusMusicProvider,
+  classifyHttpError,
+  fetchAudiusJson,
+} from "../server/providers/audius.ts"
+import { ProviderError } from "../server/providers/musicProvider.ts"
+import { KmaStore } from "../server/db.ts"
 
 describe("KMA catalogue domain rules", () => {
   it("slugifies artist and release names safely", () => {
@@ -401,6 +410,356 @@ describe("KMA Phase 1 core foundation safeguards", () => {
     assert.equal(mapStatusToReviewDecision("disputed"), "restrict")
     assert.equal(mapStatusToReviewDecision("rejected"), "reject")
     assert.equal(mapStatusToReviewDecision("organised"), "request_changes")
+  })
+})
+
+describe("KMA Phase 2 Audius import & reconciliation", () => {
+  it("classifies Audius HTTP errors and parses Retry-After cleanly", () => {
+    const rl = classifyHttpError(429, "https://node1.example", "2")
+    assert.equal(rl.kind, "rate_limited")
+    assert.equal(rl.retryable, true)
+    assert.equal(rl.retryAfterMs, 2000)
+
+    const rlCapped = classifyHttpError(429, "https://node1.example", "999")
+    assert.equal(rlCapped.retryAfterMs, 15_000)
+
+    const nf = classifyHttpError(404, "https://node1.example")
+    assert.equal(nf.kind, "not_found")
+    assert.equal(nf.retryable, false)
+
+    const unauth = classifyHttpError(401, "https://node1.example")
+    assert.equal(unauth.kind, "unauthorized")
+    assert.equal(unauth.retryable, false)
+
+    const srv = classifyHttpError(503, "https://node1.example")
+    assert.equal(srv.kind, "upstream_5xx")
+    assert.equal(srv.retryable, true)
+
+    const bad = classifyHttpError(400, "https://node1.example")
+    assert.equal(bad.kind, "bad_request")
+    assert.equal(bad.retryable, false)
+  })
+
+  it("retries on 429 rate limits with Retry-After and succeeds", async () => {
+    const sleeps: number[] = []
+    let calls = 0
+    const fakeFetch: typeof fetch = async () => {
+      calls += 1
+      if (calls === 1) {
+        return new Response("rate limited", {
+          status: 429,
+          headers: { "retry-after": "1" },
+        })
+      }
+      return new Response(JSON.stringify({ data: [{ id: "t1", title: "Ok" }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    }
+
+    const res = await fetchAudiusJson<{ data: Array<{ id: string }> }>(
+      "/v1/tracks/trending",
+      { limit: 1 },
+      {
+        hosts: ["https://node-a.example"],
+        fetchImpl: fakeFetch,
+        maxRetries: 2,
+        sleepImpl: async (ms) => {
+          sleeps.push(ms)
+        },
+      }
+    )
+
+    assert.equal(calls, 2)
+    assert.deepEqual(sleeps, [1000])
+    assert.equal(res.host, "https://node-a.example")
+    assert.equal(res.data.data[0].id, "t1")
+  })
+
+  it("does not retry or fail over on non-retryable 404/401 errors", async () => {
+    let calls = 0
+    const fakeFetch: typeof fetch = async () => {
+      calls += 1
+      return new Response("missing", { status: 404 })
+    }
+
+    await assert.rejects(
+      () =>
+        fetchAudiusJson("/v1/tracks/missing", {}, {
+          hosts: ["https://node-a.example", "https://node-b.example"],
+          fetchImpl: fakeFetch,
+          maxRetries: 2,
+          sleepImpl: async () => {},
+        }),
+      (err: unknown) => err instanceof ProviderError && err.kind === "not_found"
+    )
+    assert.equal(calls, 1)
+  })
+
+  it("fails over to a healthy discovery node after 5xx/network errors", async () => {
+    const visitedHosts: string[] = []
+    const fakeFetch: typeof fetch = async (input) => {
+      const host = new URL(String(input)).origin
+      visitedHosts.push(host)
+      if (host === "https://bad.example") {
+        return new Response("error", { status: 502 })
+      }
+      return new Response(JSON.stringify({ data: { id: "ok-1", title: "Found" } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    }
+
+    const res = await fetchAudiusJson<{ data: { id: string } }>(
+      "/v1/tracks/ok-1",
+      {},
+      {
+        hosts: ["https://bad.example", "https://good.example"],
+        fetchImpl: fakeFetch,
+        maxRetries: 0,
+        sleepImpl: async () => {},
+      }
+    )
+
+    assert.equal(res.host, "https://good.example")
+    assert.deepEqual(visitedHosts, ["https://bad.example", "https://good.example"])
+  })
+
+  it("respects AbortSignal cancellation immediately", async () => {
+    const controller = new AbortController()
+    controller.abort()
+    let calls = 0
+    await assert.rejects(
+      () =>
+        fetchAudiusJson("/v1/tracks/trending", {}, {
+          hosts: ["https://node-a.example"],
+          signal: controller.signal,
+          fetchImpl: async () => {
+            calls += 1
+            return new Response("{}")
+          },
+        }),
+      (err: unknown) => err instanceof ProviderError && err.kind === "cancelled"
+    )
+    assert.equal(calls, 0)
+  })
+
+  it("supports offset pagination and reports hasMore on artist catalogue fetch", async () => {
+    const requestedUrls: URL[] = []
+    const makeTrack = (n: number) => ({
+      id: `trk-${n}`,
+      title: `Track ${n}`,
+      genre: "Traditional",
+      duration: 180,
+      is_streamable: true,
+      user: { id: "u-99", handle: "heritage", name: "Heritage Artist" },
+    })
+    const fakeFetch: typeof fetch = async (input) => {
+      const u = new URL(String(input))
+      requestedUrls.push(u)
+      if (u.pathname.endsWith("/handle/heritage")) {
+        return new Response(
+          JSON.stringify({
+            data: { id: "u-99", handle: "heritage", name: "Heritage Artist", track_count: 5 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      }
+      if (u.pathname.endsWith("/u-99/tracks")) {
+        const offset = Number(u.searchParams.get("offset") || "0")
+        const limit = Number(u.searchParams.get("limit") || "2")
+        const slice = Array.from({ length: Math.min(limit, Math.max(0, 5 - offset)) }, (_, idx) =>
+          makeTrack(offset + idx + 1)
+        )
+        return new Response(JSON.stringify({ data: slice }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      }
+      return new Response(JSON.stringify({ data: [] }), { status: 200 })
+    }
+
+    const provider = new AudiusMusicProvider({
+      hosts: ["https://node-a.example"],
+      fetchImpl: fakeFetch,
+      maxRetries: 0,
+      sleepImpl: async () => {},
+    })
+
+    const page = await provider.getArtistAllTracks("heritage", 2, { offset: 1, bypassCache: true })
+    assert.ok(page)
+    assert.equal(page.tracks.length, 2)
+    assert.equal(page.tracks[0].id, "trk-2")
+    assert.equal(page.hasMore, true)
+
+    await provider.searchTracks("ennono", 10, { offset: 20, bypassCache: true })
+    const searchUrl = requestedUrls.find((u) => u.pathname.endsWith("/v1/tracks/search"))
+    assert.ok(searchUrl)
+    assert.equal(searchUrl.searchParams.get("offset"), "20")
+    assert.equal(searchUrl.searchParams.get("limit"), "10")
+  })
+
+  it("matches KMA artist profiles by external ID, display name, and aliases", () => {
+    const profiles = [
+      {
+        id: "art-k",
+        display_name: "Kasumba Bamweyana Lubowa",
+        aliases: ["Swahaba Kasumba", "Jajja Kasumba Lubowa Bamweyana"],
+        external_provider: "audius",
+        external_artist_id: "aud-artist-7",
+      },
+    ]
+
+    assert.deepEqual(
+      findMatchingArtistProfile(
+        { provider: "audius", externalArtistId: "aud-artist-7", name: "Different" },
+        profiles
+      ),
+      { profileId: "art-k", matchReason: "external_artist_id" }
+    )
+    assert.deepEqual(
+      findMatchingArtistProfile(
+        { provider: "audius", externalArtistId: null, name: "Kasumba Bamweyana Lubowa" },
+        profiles
+      ),
+      { profileId: "art-k", matchReason: "display_name" }
+    )
+    assert.deepEqual(
+      findMatchingArtistProfile(
+        { provider: "audius", externalArtistId: null, name: "Swahaba Kasumba" },
+        profiles
+      ),
+      { profileId: "art-k", matchReason: "alias" }
+    )
+    assert.equal(
+      findMatchingArtistProfile({ provider: "audius", name: "Unrelated Artist" }, profiles),
+      null
+    )
+  })
+
+  it("reconciles snapshots without overwriting KMA metadata or deleting unavailable records", () => {
+    const basePrevious = {
+      title: "Original Upstream Title",
+      genre: "World",
+      artwork_url: "https://img/old.jpg",
+      license: "All rights reserved",
+      is_streamable: true,
+      is_stream_gated: false,
+      is_unlisted: false,
+      provider_play_count: 10,
+      provider_favorite_count: 2,
+      provider_repost_count: 1,
+      provider_comment_count: 0,
+      provider_availability: "available" as const,
+    }
+    const baseUpstream = {
+      title: "Original Upstream Title",
+      genre: "World",
+      artworkUrl: "https://img/old.jpg",
+      license: "All rights reserved",
+      isStreamable: true,
+      isStreamGated: false,
+      isUnlisted: false,
+      playCount: 10,
+      favoriteCount: 2,
+      repostCount: 1,
+      commentCount: 0,
+      isAvailable: true,
+      isDeleted: false,
+    }
+
+    const unchanged = reconcileProviderTrackSnapshot({ previous: basePrevious, upstream: baseUpstream })
+    assert.equal(unchanged.outcome, "unchanged")
+    assert.equal(unchanged.requiresEditorialReview, false)
+
+    const updatedWithDivergence = reconcileProviderTrackSnapshot({
+      previous: basePrevious,
+      upstream: { ...baseUpstream, title: "Upstream Renamed", playCount: 42 },
+      kmaTrack: { title: "Curated KMA Title", genre: "Kiganda Heritage", editorial_status: "published" },
+    })
+    assert.equal(updatedWithDivergence.outcome, "updated")
+    assert.ok(updatedWithDivergence.changedFields.includes("title"))
+    assert.ok(updatedWithDivergence.changedFields.includes("provider_play_count"))
+    assert.deepEqual(updatedWithDivergence.editorialDivergences, ["title", "genre"])
+    assert.equal(updatedWithDivergence.requiresEditorialReview, false)
+
+    const unavailable = reconcileProviderTrackSnapshot({
+      previous: basePrevious,
+      upstream: null,
+      kmaTrack: { title: "Curated KMA Title", genre: "Kiganda Heritage", editorial_status: "published" },
+    })
+    assert.equal(unavailable.outcome, "unavailable")
+    assert.equal(unavailable.nextAvailability, "unavailable")
+    assert.equal(unavailable.requiresEditorialReview, true)
+
+    const deleted = reconcileProviderTrackSnapshot({
+      previous: basePrevious,
+      upstream: { ...baseUpstream, isDeleted: true },
+      kmaTrack: { title: "Curated KMA Title", genre: "Kiganda Heritage", editorial_status: "organised" },
+    })
+    assert.equal(deleted.outcome, "deleted")
+    assert.equal(deleted.nextAvailability, "deleted")
+    assert.equal(deleted.requiresEditorialReview, true)
+
+    const reappeared = reconcileProviderTrackSnapshot({
+      previous: { ...basePrevious, provider_availability: "unavailable" },
+      upstream: baseUpstream,
+    })
+    assert.equal(reappeared.outcome, "reappeared")
+    assert.equal(reappeared.nextAvailability, "available")
+    assert.equal(reappeared.requiresEditorialReview, true)
+
+    const streamLost = reconcileProviderTrackSnapshot({
+      previous: basePrevious,
+      upstream: { ...baseUpstream, isStreamable: false },
+    })
+    assert.equal(streamLost.outcome, "updated")
+    assert.equal(streamLost.requiresEditorialReview, true)
+  })
+
+  it("enforces idempotent provider_track_references and blocks disputed/auto-published tracks", () => {
+    const store = new KmaStore({ NODE_ENV: "development" })
+    store.data.provider_track_references = []
+    const first = store.upsertProviderTrackReference({
+      trackId: "kma-track-1",
+      providerSlug: "audius",
+      externalTrackId: "ext-99",
+      externalPermalink: "/artist/song",
+      providerImportId: "imp-99",
+    })
+    const second = store.upsertProviderTrackReference({
+      trackId: "kma-track-1",
+      providerSlug: "audius",
+      externalTrackId: "ext-99",
+      externalPermalink: "/artist/song-updated",
+      providerImportId: "imp-99",
+    })
+
+    assert.equal(first.created, true)
+    assert.equal(second.created, false)
+    assert.equal(store.data.provider_track_references.length, 1)
+    assert.equal(store.data.provider_track_references[0].external_permalink, "/artist/song-updated")
+
+    // Importing never bypasses approval or disputed rights restrictions
+    assert.equal(canTransitionTrackStatus("imported", "published"), false)
+    assert.equal(
+      evaluatePublishEligibility({
+        editorial_status: "approved",
+        rights_status: "disputed",
+        has_rights_declaration: true,
+        title: "Disputed Work",
+        primary_artist_count: 1,
+      }).eligible,
+      false
+    )
+    assert.equal(
+      canStreamPublicly({
+        editorial_status: "published",
+        rights_status: "disputed",
+        external_track_id: "ext-99",
+      }),
+      false
+    )
   })
 })
 

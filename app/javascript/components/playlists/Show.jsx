@@ -376,7 +376,7 @@ export default function PlaylistShow() {
                   <ShareDialog
                     url={`${window.location.origin}/${playlist.user.username}/playlists/${playlist.slug}`}
                     title={playlist.title}
-                    description={`Listen to ${playlist.title} by ${getUserDisplayName(playlist.user)} on Rauversion`}
+                    description={`Listen to ${playlist.title} by ${getUserDisplayName(playlist.user)} on KMA Heritage Sounds`}
                   >
                     <motion.button
                       className={cn(

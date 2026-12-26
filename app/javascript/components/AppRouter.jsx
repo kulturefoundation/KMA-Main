@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom'
+import { MotionConfig } from 'framer-motion'
 import useAuthStore from '@/stores/authStore'
 import useAudioStore from '@/stores/audioStore'
 import CartSignInDialog from './cart/CartSignInDialog'
@@ -223,20 +224,20 @@ function RequireAdmin({ children }) {
 
   if (!isEditorialUser(currentUser)) {
     return (
-      <main className="min-h-screen bg-[#faf8f3] px-6 py-24 text-[#0a0a08]">
-        <div className="mx-auto max-w-xl border border-[#d9d3c6] bg-white p-10">
-          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#9a7938]">
+      <main className="min-h-screen bg-[var(--kma-canvas)] px-6 py-24 text-[var(--kma-ink)]">
+        <div className="mx-auto max-w-xl border border-[var(--kma-line)] bg-[var(--kma-surface)] p-10">
+          <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[var(--kma-brass)]">
             Authorisation Required
           </p>
-          <h1 className="mt-4 font-serif text-4xl">Editorial access restricted</h1>
-          <p className="mt-4 text-sm leading-6 text-[#5e5a50]">
-            Your account ({currentUser.email}) does not have KMA editorial or catalogue administrator permissions. Signing in alone does not grant publishing access.
+          <h1 className="mt-4 font-serif text-4xl font-normal">Editorial access restricted</h1>
+          <p className="mt-4 text-sm leading-6 text-[var(--kma-ink-secondary)]">
+            Your account ({currentUser.email}) does not have KMA Heritage Sounds editorial or catalogue administrator permissions. Signing in alone does not grant publishing access.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <a href="/" className="bg-[#0a0a08] px-5 py-2.5 text-xs uppercase tracking-[0.16em] text-[#faf8f3]">
+            <a href="/" className="bg-[var(--kma-brass)] px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--kma-brass-ink)]">
               Return Home
             </a>
-            <a href="/artist-workspace" className="border border-[#d9d3c6] px-5 py-2.5 text-xs uppercase tracking-[0.16em] text-[#4f4b43]">
+            <a href="/artist-workspace" className="border border-[var(--kma-line-strong)] px-5 py-2.5 text-[11px] uppercase tracking-[0.16em] text-[var(--kma-ink)]">
               Artist Workspace
             </a>
           </div>
@@ -283,33 +284,33 @@ function LegacyPagesEditorRedirect() {
 
 function UploadsDisabledNotice() {
   return (
-    <main className="min-h-[70vh] bg-[#faf8f3] px-6 py-20 text-[#0a0a08]">
-      <div className="mx-auto max-w-2xl border border-[#d9d3c6] bg-white p-10">
-        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#9a7938]">
+    <main className="min-h-[70vh] bg-[var(--kma-canvas)] px-6 py-20 text-[var(--kma-ink)]">
+      <div className="mx-auto max-w-2xl border border-[var(--kma-line)] bg-[var(--kma-surface)] p-10">
+        <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[var(--kma-brass)]">
           Curated Catalogue Policy
         </p>
-        <h1 className="mt-4 font-serif text-4xl leading-tight">
+        <h1 className="mt-4 font-serif text-4xl font-normal leading-tight">
           Public music uploads are disabled
         </h1>
-        <p className="mt-4 text-sm leading-7 text-[#5e5a50]">
-          Kulture Media Africa manages all audio ingestion, metadata verification, rights clearance, and publishing through its editorial catalogue desk. Artists and estates do not upload tracks directly to the public catalogue.
+        <p className="mt-4 text-sm leading-7 text-[var(--kma-ink-secondary)]">
+          Kulture Media Africa manages all audio ingestion, metadata verification, rights clearance, and publishing for KMA Heritage Sounds through its editorial catalogue desk. Artists and estates do not upload tracks directly to the public catalogue.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <a
             href="/artists/apply"
-            className="bg-[#0a0a08] px-5 py-2.5 text-xs font-medium uppercase tracking-[0.16em] text-[#faf8f3]"
+            className="bg-[var(--kma-brass)] px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--kma-brass-ink)]"
           >
             Apply as an Artist
           </a>
           <a
             href="/artist-workspace"
-            className="border border-[#d9d3c6] px-5 py-2.5 text-xs font-medium uppercase tracking-[0.16em] text-[#4f4b43]"
+            className="border border-[var(--kma-line-strong)] px-5 py-2.5 text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--kma-ink)]"
           >
             Artist Workspace
           </a>
           <a
             href="/artists"
-            className="border border-[#d9d3c6] px-5 py-2.5 text-xs font-medium uppercase tracking-[0.16em] text-[#4f4b43]"
+            className="border border-[var(--kma-line-strong)] px-5 py-2.5 text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--kma-ink)]"
           >
             Browse Catalogue
           </a>
@@ -609,7 +610,7 @@ function AppContent() {
   const useLibraryShell = shouldShowMusicLibraryLayout && (Boolean(currentUser) || Boolean(currentTrackId))
 
   return (
-    <div className="min-h-screen bg-[#faf8f3] text-[#0a0a08] dark:bg-[#0a0a08] dark:text-[#faf8f3]">
+    <div className="min-h-screen bg-[var(--kma-canvas)] text-[var(--kma-ink)] transition-colors duration-300">
       {!isAdminRoute && !isAdmissionRoute && !isImmersiveStorefrontRoute && <UserMenu />}
       <div className={cn(showAudioPlayer && "pb-24", useLibraryShell && "px-4 py-4 sm:px-6 lg:px-8")}>
         {useLibraryShell ? (
@@ -646,11 +647,13 @@ function AppContent() {
 
 export default function AppRouter() {
   return (
-    <TenantThemeProvider theme={window.ENV?.TENANT_THEME} template={window.ENV?.TENANT_TEMPLATE}>
-      <BrowserRouter>
-        <ScrollRestoration />
-        <AppContent />
-      </BrowserRouter>
-    </TenantThemeProvider>
+    <MotionConfig reducedMotion="user">
+      <TenantThemeProvider theme={window.ENV?.TENANT_THEME} template={window.ENV?.TENANT_TEMPLATE}>
+        <BrowserRouter>
+          <ScrollRestoration />
+          <AppContent />
+        </BrowserRouter>
+      </TenantThemeProvider>
+    </MotionConfig>
   )
 }

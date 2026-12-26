@@ -129,7 +129,7 @@ export default function TrackItemMenu({ track, onTrackUpdated }) {
         <ShareDialog
           url={`${window.location.origin}/${track.user.username}/tracks/${track.slug}`}
           title={track.title}
-          description={`Listen to ${track.title} by ${track.user.username} on Rauversion`}
+          description={`Listen to ${track.title} by ${track.user.username} on KMA Heritage Sounds`}
         >
           <button className="p-2 text-muted-foreground hover:text-white">
             <Share2 className="w-5 h-5" />

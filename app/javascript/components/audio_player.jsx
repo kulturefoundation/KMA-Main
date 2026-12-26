@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import useAudioStore from '../stores/audioStore';
 import { get, post } from '@rails/request.js';
 import { cn } from "@/lib/utils"
-import { motion } from "framer-motion"
+import { motion, AnimatePresence } from "framer-motion"
 import { Link } from "react-router-dom";
 import {
   Heart,
@@ -12,116 +12,144 @@ import {
   SkipForward,
   Volume2,
   VolumeX,
-  Music2
+  Disc3
 } from "lucide-react"
 import PlayerQueueSheet from "./player_queue_sheet"
 import useTrackLikeAction from "@/hooks/useTrackLikeAction"
 import TrackPreviewBadge from "./tracks/TrackPreviewBadge"
 import { resumePlayerAudio } from "@/lib/player-audio"
+import { KmaEqualizer, KMA_EASE } from "./kma/KmaMotion"
 
 const ProgressBar = ({ progress, duration, currentTime, onSeek, formatTime }) => (
-  <div className="flex items-center w-full max-w-2xl mx-auto">
-    <span className="text-xs text-foreground/80 w-12 text-right">{formatTime(currentTime)}</span>
-    <div className="relative w-full mx-2 group" onClick={onSeek}>
-      <div className="h-1 bg-foreground/20 rounded-full overflow-hidden">
+  <div className="flex w-full items-center gap-3">
+    <span className="w-10 text-right font-mono text-[11px] tabular-nums text-[var(--kma-ink-muted)]">
+      {formatTime(currentTime)}
+    </span>
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label="Seek audio position"
+      aria-valuemin={0}
+      aria-valuemax={Math.floor(duration || 0)}
+      aria-valuenow={Math.floor(currentTime || 0)}
+      className="group relative flex-1 cursor-pointer py-2"
+      onClick={onSeek}
+    >
+      <div className="h-[2px] w-full overflow-hidden rounded-full bg-[var(--kma-line-strong)] transition-all duration-200 group-hover:h-[3px]">
         <div
-          className="h-full bg-gradient-to-r from-primary/80 to-primary transition-transform duration-100"
+          className="h-full bg-gradient-to-r from-[var(--kma-brass)] to-[var(--kma-brass-strong)] transition-[width] duration-150"
           style={{ width: `${progress}%` }}
         />
       </div>
       <div
-        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 bg-primary rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+        className="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--kma-brass-strong)] opacity-0 shadow-sm transition-opacity duration-200 group-hover:opacity-100"
         style={{ left: `${progress}%` }}
       />
     </div>
-    <span className="text-xs text-foreground/80 w-12">{formatTime(duration)}</span>
+    <span className="w-10 font-mono text-[11px] tabular-nums text-[var(--kma-ink-muted)]">
+      {formatTime(duration)}
+    </span>
   </div>
 );
 
 const VolumeControl = ({ volume, isMuted, onVolumeChange, onToggleMute }) => (
-  <div className="flex items-center space-x-2">
+  <div className="flex items-center gap-2">
     <button
+      type="button"
       onClick={onToggleMute}
-      className="p-2 text-foreground hover:bg-foreground/10 rounded-full transition-colors"
+      aria-label={isMuted ? "Unmute audio" : "Mute audio"}
+      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--kma-ink-secondary)] transition-colors hover:bg-[var(--kma-surface-raised)] hover:text-[var(--kma-ink)]"
     >
-      {!isMuted ? <Volume2 size={20} /> : <VolumeX size={20} />}
+      {!isMuted ? <Volume2 size={17} strokeWidth={1.75} /> : <VolumeX size={17} strokeWidth={1.75} />}
     </button>
-    <div className="w-24 group relative">
+    <div className="group relative w-24">
       <input
         type="range"
-        className="w-full h-1 bg-foreground/20 rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:opacity-0 group-hover:[&::-webkit-slider-thumb]:opacity-100 transition-opacity"
+        aria-label="Volume"
+        className="h-[2px] w-full cursor-pointer appearance-none rounded-full bg-[var(--kma-line-strong)] [&::-webkit-slider-thumb]:h-2.5 [&::-webkit-slider-thumb]:w-2.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--kma-brass)] [&::-webkit-slider-thumb]:opacity-0 group-hover:[&::-webkit-slider-thumb]:opacity-100"
         min="0"
         max="1"
-        step="0.1"
+        step="0.05"
         value={volume}
         onChange={onVolumeChange}
       />
       <div
-        className="absolute top-1/2 -translate-y-1/2 left-0 h-1 bg-primary rounded-full pointer-events-none"
+        className="pointer-events-none absolute left-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-[var(--kma-brass)]"
         style={{ width: `${volume * 100}%` }}
       />
     </div>
   </div>
 );
 
-const TrackInfo = ({ playerData, onToggleLike, isLiking }) => {
+const TrackInfo = ({ playerData, onToggleLike, isLiking, isPlaying }) => {
   const track = playerData?.track
   const isLiked = Boolean(track?.like_id || track?.liked_by_current_user)
 
   return (
-    <div className="flex items-center space-x-4">
-      <motion.div
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        className="relative group"
-      >
-        {track?.artwork_url ? (
-          <img
-            alt={I18n.t("audio_player.cover_art_alt", { title: track.title })}
-            className="w-14 h-14 rounded-xl object-cover shadow-lg group-hover:shadow-xl transition-all duration-300"
-            src={track.artwork_url}
-          />
-        ) : (
-          <div className="w-14 h-14 rounded-xl bg-muted flex items-center justify-center">
-            <Music2 className="w-6 h-6 text-muted-foreground" />
-          </div>
-        )}
-        <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity rounded-xl" />
-      </motion.div>
+    <div className="flex min-w-0 items-center gap-3.5">
+      <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md border border-[var(--kma-line)] bg-[var(--kma-surface-raised)] sm:h-[52px] sm:w-[52px]">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={track?.id || "empty"}
+            initial={{ opacity: 0, scale: 1.06 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.96 }}
+            transition={{ duration: 0.35, ease: KMA_EASE }}
+            className="h-full w-full"
+          >
+            {track?.artwork_url ? (
+              <img
+                alt={I18n.t("audio_player.cover_art_alt", { title: track.title })}
+                className="h-full w-full object-cover"
+                src={track.artwork_url}
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-[var(--kma-ink-muted)]">
+                <Disc3 className="h-5 w-5 opacity-60" strokeWidth={1.5} />
+              </div>
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
 
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="flex flex-col md:w-auto w-[100px] min-w-0">
-          <motion.div
-            initial={{ y: 10, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            className="font-medium text-sm text-foreground group overflow-hidden"
-          >
-            <Link
-              to={track?.url}
-              className="text-foreground hover:text-primary transition-colors whitespace-nowrap w-[200px] block overflow-hidden hover:overflow-visible"
-              style={{
-                animation: track?.title?.length > 24 ? 'marquee 10s linear infinite' : 'none'
-              }}
-              data-turbo-frame="_top"
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div className="min-w-0">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={track?.id || "empty-meta"}
+              initial={{ opacity: 0, y: 5 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -5 }}
+              transition={{ duration: 0.28, ease: KMA_EASE }}
+              className="min-w-0"
             >
-              {track?.title}
-            </Link>
-          </motion.div>
-          <motion.div
-            initial={{ y: 10, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.1 }}
-            className="text-xs text-muted-foreground"
-          >
-            <Link
-              to={track?.user_url}
-              className="hover:text-foreground transition-colors"
-              data-turbo-frame="_top"
-            >
-              {track?.user_username}
-            </Link>
-          </motion.div>
-          <TrackPreviewBadge track={track} compact className="mt-1 text-[10px]" />
+              <div className="flex items-center gap-2">
+                <Link
+                  to={track?.url || "#"}
+                  className="truncate text-sm font-medium text-[var(--kma-ink)] transition-colors hover:text-[var(--kma-brass)]"
+                  data-turbo-frame="_top"
+                >
+                  {track?.title || "Loading track…"}
+                </Link>
+                {track?.id && (
+                  <KmaEqualizer
+                    active={isPlaying}
+                    className="hidden h-3 shrink-0 sm:inline-flex"
+                  />
+                )}
+              </div>
+              <div className="mt-0.5 flex items-center gap-2 truncate text-xs text-[var(--kma-ink-muted)]">
+                <Link
+                  to={track?.user_url || "#"}
+                  className="truncate transition-colors hover:text-[var(--kma-ink-secondary)]"
+                  data-turbo-frame="_top"
+                >
+                  {track?.artist_name || track?.user_username || ""}
+                </Link>
+              </div>
+              <TrackPreviewBadge track={track} compact className="mt-1 text-[10px]" />
+            </motion.div>
+          </AnimatePresence>
         </div>
 
         {track?.id && (
@@ -132,14 +160,14 @@ const TrackInfo = ({ playerData, onToggleLike, isLiking }) => {
             aria-label={isLiked ? I18n.t("audio_player.unlike") : I18n.t("audio_player.like")}
             title={isLiked ? I18n.t("audio_player.unlike") : I18n.t("audio_player.like")}
             className={cn(
-              "shrink-0 inline-flex h-10 w-10 items-center justify-center rounded-full border transition-colors",
+              "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors",
               isLiked
-                ? "border-rose-500/30 bg-rose-500/10 text-rose-500"
-                : "border-border bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground",
+                ? "border-[var(--kma-brass)]/50 bg-[var(--kma-brass-soft)] text-[var(--kma-brass)]"
+                : "border-[var(--kma-line)] text-[var(--kma-ink-muted)] hover:border-[var(--kma-line-strong)] hover:text-[var(--kma-ink)]",
               isLiking && "cursor-wait opacity-70"
             )}
           >
-            <Heart className={cn("h-4 w-4", isLiked && "fill-current")} />
+            <Heart className={cn("h-3.5 w-3.5", isLiked && "fill-current")} />
           </button>
         )}
       </div>
@@ -148,27 +176,37 @@ const TrackInfo = ({ playerData, onToggleLike, isLiking }) => {
 };
 
 const PlaybackControls = ({ onPrevious, onPlayPause, onNext, isPlaying }) => (
-  <div className="flex items-center justify-center space-x-4 text-foreground">
+  <div className="flex items-center justify-center gap-2 text-[var(--kma-ink)] sm:gap-4">
     <button
+      type="button"
       onClick={onPrevious}
-      className="p-2 hover:bg-foreground/10 rounded-full transition-colors"
+      aria-label="Previous track"
+      className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--kma-ink-secondary)] transition-colors hover:bg-[var(--kma-surface-raised)] hover:text-[var(--kma-ink)]"
     >
-      <SkipBack size={20} />
+      <SkipBack size={18} strokeWidth={1.75} />
     </button>
 
     <motion.button
-      whileTap={{ scale: 0.9 }}
+      type="button"
+      whileTap={{ scale: 0.92 }}
       onClick={onPlayPause}
-      className="p-3 rounded-full bg-primary text-primary-foreground shadow-sm hover:opacity-90 transition-opacity"
+      aria-label={isPlaying ? "Pause playback" : "Resume playback"}
+      className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--kma-brass)] text-[var(--kma-brass-ink)] shadow-sm transition-colors hover:bg-[var(--kma-brass-strong)] sm:h-11 sm:w-11"
     >
-      {!isPlaying ? <Play size={22} /> : <Pause size={22} />}
+      {!isPlaying ? (
+        <Play size={18} className="translate-x-[1px] fill-current" />
+      ) : (
+        <Pause size={18} className="fill-current" />
+      )}
     </motion.button>
 
     <button
+      type="button"
       onClick={onNext}
-      className="p-2 hover:bg-foreground/10 rounded-full transition-colors"
+      aria-label="Next track"
+      className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--kma-ink-secondary)] transition-colors hover:bg-[var(--kma-surface-raised)] hover:text-[var(--kma-ink)]"
     >
-      <SkipForward size={20} />
+      <SkipForward size={18} strokeWidth={1.75} />
     </button>
   </div>
 );
@@ -540,7 +578,7 @@ export default function AudioPlayer({ id }) {
     mediaSession.metadata = new MediaMetadata({
       title: currentTrackMeta.title,
       artist: currentTrackMeta.artist_name || currentTrackMeta.user_username || "",
-      album: currentTrackMeta.album_title || window.ENV?.APP_NAME || "Kulture Media Africa",
+      album: currentTrackMeta.album_title || window.ENV?.APP_NAME || "KMA Heritage Sounds",
       artwork,
     });
   }, [currentTrackMeta]);
@@ -640,21 +678,32 @@ export default function AudioPlayer({ id }) {
 
   return (
     <motion.div
-      initial={{ y: 100, opacity: 0 }}
+      initial={{ y: 96, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
+      transition={{ duration: 0.4, ease: KMA_EASE }}
       data-flat-surface="background"
+      role="region"
+      aria-label="Now playing audio controls"
       className={cn(
-        "fixed bottom-0 w-full z-50 text-foreground",
-        "border-t border-border/60 bg-background/90 backdrop-blur-2xl backdrop-saturate-150",
-        "shadow-[0_-8px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_-8px_30px_rgba(0,0,0,0.45)]",
+        "fixed bottom-0 left-0 right-0 z-50 border-t border-[var(--kma-line-strong)] bg-[var(--kma-overlay)] text-[var(--kma-ink)] backdrop-blur-2xl backdrop-saturate-150",
+        "shadow-[0_-10px_36px_rgba(0,0,0,0.32)]"
       )}
     >
+      {/* Mobile progress edge line */}
+      <div className="h-[2px] w-full bg-[var(--kma-line)] sm:hidden">
+        <div
+          className="h-full bg-[var(--kma-brass)] transition-[width] duration-150"
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+
       {/* Mobile View */}
-      <div className="flex sm:hidden items-center p-3 space-x-3">
+      <div className="flex items-center justify-between gap-2 px-3 py-2.5 sm:hidden">
         <TrackInfo
           playerData={playerData}
           onToggleLike={handleToggleLike}
           isLiking={isLiking}
+          isPlaying={isPlaying}
         />
         <PlaybackControls
           onPrevious={handlePrevSong}
@@ -665,60 +714,60 @@ export default function AudioPlayer({ id }) {
       </div>
 
       {/* Desktop View */}
-      <div className="hidden sm:block p-4">
-        <div className="max-w-7xl mx-auto space-y-3">
-          <div className="flex items-center justify-between">
+      <div className="hidden sm:block">
+        <div className="mx-auto grid max-w-7xl grid-cols-12 items-center gap-4 px-6 py-3.5 lg:px-8">
+          <div className="col-span-4 min-w-0">
             <TrackInfo
               playerData={playerData}
               onToggleLike={handleToggleLike}
               isLiking={isLiking}
+              isPlaying={isPlaying}
             />
-
-            <div className="flex-1 max-w-2xl mx-8">
-              <PlaybackControls
-                onPrevious={handlePrevSong}
-                onPlayPause={handlePlayPause}
-                onNext={handleNextSong}
-                isPlaying={isPlaying}
-              />
-            </div>
-
-            <div className="flex items-center space-x-4">
-              <VolumeControl
-                volume={volume}
-                isMuted={isMuted}
-                onVolumeChange={handleVolumeChange}
-                onToggleMute={handleToggleMute}
-              />
-
-              <PlayerQueueSheet triggerClassName="p-2 text-foreground hover:bg-foreground/10 transition-colors" />
-            </div>
           </div>
 
-          <ProgressBar
-            progress={progress}
-            duration={duration}
-            currentTime={currentTime}
-            onSeek={handleSeek}
-            formatTime={formatTime}
-          />
-        </div>
+          <div className="col-span-5 flex flex-col items-center gap-1.5">
+            <PlaybackControls
+              onPrevious={handlePrevSong}
+              onPlayPause={handlePlayPause}
+              onNext={handleNextSong}
+              isPlaying={isPlaying}
+            />
+            <ProgressBar
+              progress={progress}
+              duration={duration}
+              currentTime={currentTime}
+              onSeek={handleSeek}
+              formatTime={formatTime}
+            />
+          </div>
 
-        <audio
-          ref={registerAudio}
-          crossOrigin="anonymous"
-          src={playbackUrl}
-          onError={() => {
-            // Storage without CORS can still play and be analysed via Rails.
-            // Retry once per URL, leaving the normal CDN path as the default.
-            if (audioUrl && failedAudioUrl !== audioUrl && playerData?.track?.audio_proxy_url) {
-              setFailedAudioUrl(audioUrl);
-            }
-          }}
-          data-track-id={id}
-          id="audioElement"
-        />
+          <div className="col-span-3 flex items-center justify-end gap-3">
+            <VolumeControl
+              volume={volume}
+              isMuted={isMuted}
+              onVolumeChange={handleVolumeChange}
+              onToggleMute={handleToggleMute}
+            />
+
+            <PlayerQueueSheet triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--kma-ink-secondary)] hover:bg-[var(--kma-surface-raised)] hover:text-[var(--kma-ink)] transition-colors" />
+          </div>
+        </div>
       </div>
+
+      <audio
+        ref={registerAudio}
+        crossOrigin="anonymous"
+        src={playbackUrl}
+        onError={() => {
+          // Storage without CORS can still play and be analysed via Rails.
+          // Retry once per URL, leaving the normal CDN path as the default.
+          if (audioUrl && failedAudioUrl !== audioUrl && playerData?.track?.audio_proxy_url) {
+            setFailedAudioUrl(audioUrl);
+          }
+        }}
+        data-track-id={id}
+        id="audioElement"
+      />
     </motion.div>
   );
 }

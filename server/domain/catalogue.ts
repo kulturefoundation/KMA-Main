@@ -371,3 +371,209 @@ export function evaluateListeningEventDeduplication(params: {
   }
 }
 
+export type ProviderAvailabilityStatus = "available" | "unavailable" | "deleted" | "sync_failed"
+
+export interface ArtistMatchCandidate {
+  id: string
+  display_name: string
+  aliases?: string[]
+  external_provider: string | null
+  external_artist_id: string | null
+}
+
+/**
+ * Matches an imported provider artist against existing KMA artist profiles
+ * by external provider ID first, then exact normalized name, then aliases.
+ */
+export function findMatchingArtistProfile(
+  providerArtist: { provider: string; externalArtistId?: string | null; name?: string | null; handle?: string | null },
+  profiles: ArtistMatchCandidate[]
+): { profileId: string; matchReason: "external_artist_id" | "display_name" | "alias" } | null {
+  if (providerArtist.externalArtistId) {
+    const byId = profiles.find(
+      (p) =>
+        p.external_provider === providerArtist.provider &&
+        p.external_artist_id === providerArtist.externalArtistId
+    )
+    if (byId) return { profileId: byId.id, matchReason: "external_artist_id" }
+  }
+
+  const targetName = normalizeComparableText(providerArtist.name)
+  const targetHandle = normalizeComparableText(providerArtist.handle)
+
+  if (targetName || targetHandle) {
+    for (const p of profiles) {
+      const pName = normalizeComparableText(p.display_name)
+      if (pName && (pName === targetName || (targetHandle && pName === targetHandle))) {
+        return { profileId: p.id, matchReason: "display_name" }
+      }
+    }
+    for (const p of profiles) {
+      const aliases = Array.isArray(p.aliases) ? p.aliases : []
+      for (const alias of aliases) {
+        const normAlias = normalizeComparableText(alias)
+        if (normAlias && (normAlias === targetName || (targetHandle && normAlias === targetHandle))) {
+          return { profileId: p.id, matchReason: "alias" }
+        }
+      }
+    }
+  }
+
+  return null
+}
+
+export interface ReconciliationSnapshotInput {
+  title: string
+  genre: string | null
+  artwork_url: string | null
+  license: string | null
+  is_streamable: boolean
+  is_stream_gated: boolean
+  is_unlisted: boolean
+  provider_play_count: number
+  provider_favorite_count: number
+  provider_repost_count: number
+  provider_comment_count: number
+  provider_availability?: ProviderAvailabilityStatus
+}
+
+export interface ReconciliationUpstreamInput {
+  title: string
+  genre: string | null
+  artworkUrl: string | null
+  license: string | null
+  isStreamable: boolean
+  isStreamGated: boolean
+  isUnlisted: boolean
+  playCount: number
+  favoriteCount: number
+  repostCount: number
+  commentCount: number
+  isAvailable?: boolean
+  isDeleted?: boolean
+}
+
+export interface ReconciliationResult {
+  outcome: "unchanged" | "updated" | "unavailable" | "deleted" | "reappeared"
+  nextAvailability: ProviderAvailabilityStatus
+  changedFields: string[]
+  editorialDivergences: string[]
+  requiresEditorialReview: boolean
+  summary: string
+}
+
+/**
+ * Computes controlled reconciliation between a stored provider snapshot, its optional
+ * KMA editorial track, and fresh upstream Audius data.
+ * Never overwrites KMA editorial fields and never recommends deleting KMA records.
+ */
+export function reconcileProviderTrackSnapshot(params: {
+  previous: ReconciliationSnapshotInput
+  upstream: ReconciliationUpstreamInput | null
+  kmaTrack?: {
+    title: string
+    genre: string
+    editorial_status: TrackEditorialStatus
+  } | null
+}): ReconciliationResult {
+  const prevAvail: ProviderAvailabilityStatus = params.previous.provider_availability || "available"
+
+  if (!params.upstream) {
+    const isPublished = params.kmaTrack?.editorial_status === "published"
+    return {
+      outcome: "unavailable",
+      nextAvailability: "unavailable",
+      changedFields: prevAvail !== "unavailable" ? ["provider_availability"] : [],
+      editorialDivergences: [],
+      requiresEditorialReview: isPublished || prevAvail === "available",
+      summary: "Upstream recording was not found on Audius. KMA record preserved.",
+    }
+  }
+
+  if (params.upstream.isDeleted === true) {
+    const isPublished = params.kmaTrack?.editorial_status === "published"
+    return {
+      outcome: "deleted",
+      nextAvailability: "deleted",
+      changedFields: prevAvail !== "deleted" ? ["provider_availability"] : [],
+      editorialDivergences: [],
+      requiresEditorialReview: isPublished || prevAvail !== "deleted",
+      summary: "Upstream recording is marked deleted on Audius. KMA record preserved.",
+    }
+  }
+
+  if (params.upstream.isAvailable === false) {
+    const isPublished = params.kmaTrack?.editorial_status === "published"
+    return {
+      outcome: "unavailable",
+      nextAvailability: "unavailable",
+      changedFields: prevAvail !== "unavailable" ? ["provider_availability"] : [],
+      editorialDivergences: [],
+      requiresEditorialReview: isPublished || prevAvail === "available",
+      summary: "Upstream recording is marked unavailable on Audius. KMA record preserved.",
+    }
+  }
+
+  const changedFields: string[] = []
+  if (params.previous.title !== params.upstream.title) changedFields.push("title")
+  if ((params.previous.genre || null) !== (params.upstream.genre || null)) changedFields.push("genre")
+  if ((params.previous.artwork_url || null) !== (params.upstream.artworkUrl || null)) changedFields.push("artwork_url")
+  if ((params.previous.license || null) !== (params.upstream.license || null)) changedFields.push("license")
+  if (params.previous.is_streamable !== params.upstream.isStreamable) changedFields.push("is_streamable")
+  if (params.previous.is_stream_gated !== params.upstream.isStreamGated) changedFields.push("is_stream_gated")
+  if (params.previous.is_unlisted !== params.upstream.isUnlisted) changedFields.push("is_unlisted")
+  if (params.previous.provider_play_count !== params.upstream.playCount) changedFields.push("provider_play_count")
+  if (params.previous.provider_favorite_count !== params.upstream.favoriteCount) changedFields.push("provider_favorite_count")
+  if (params.previous.provider_repost_count !== params.upstream.repostCount) changedFields.push("provider_repost_count")
+  if (params.previous.provider_comment_count !== params.upstream.commentCount) changedFields.push("provider_comment_count")
+
+  const editorialDivergences: string[] = []
+  if (params.kmaTrack) {
+    if (normalizeComparableText(params.kmaTrack.title) !== normalizeComparableText(params.upstream.title)) {
+      editorialDivergences.push("title")
+    }
+    if (
+      params.upstream.genre &&
+      normalizeComparableText(params.kmaTrack.genre) !== normalizeComparableText(params.upstream.genre)
+    ) {
+      editorialDivergences.push("genre")
+    }
+  }
+
+  const reappeared = prevAvail === "unavailable" || prevAvail === "deleted" || prevAvail === "sync_failed"
+  const streamabilityLost = params.previous.is_streamable && !params.upstream.isStreamable
+  const becameGated = !params.previous.is_stream_gated && params.upstream.isStreamGated
+  const requiresEditorialReview = reappeared || streamabilityLost || becameGated
+
+  if (reappeared) {
+    return {
+      outcome: "reappeared",
+      nextAvailability: "available",
+      changedFields: Array.from(new Set(["provider_availability", ...changedFields])),
+      editorialDivergences,
+      requiresEditorialReview,
+      summary: "Upstream recording is reachable again on Audius. Provider snapshot refreshed without overwriting KMA metadata.",
+    }
+  }
+
+  if (changedFields.length === 0) {
+    return {
+      outcome: "unchanged",
+      nextAvailability: "available",
+      changedFields: [],
+      editorialDivergences,
+      requiresEditorialReview: false,
+      summary: "Provider snapshot matches upstream Audius data.",
+    }
+  }
+
+  return {
+    outcome: "updated",
+    nextAvailability: "available",
+    changedFields,
+    editorialDivergences,
+    requiresEditorialReview,
+    summary: `Refreshed provider snapshot (${changedFields.join(", ")}). KMA editorial metadata preserved.`,
+  }
+}
+

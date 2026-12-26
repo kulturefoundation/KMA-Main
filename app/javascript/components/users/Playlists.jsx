@@ -174,7 +174,7 @@ export function PlaylistCard({
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-brand-500 hover:underline"
-                    >Rauversion.com</a>
+                    >KMA Heritage Sounds.com</a>
                   </p>
                 }
               </div>

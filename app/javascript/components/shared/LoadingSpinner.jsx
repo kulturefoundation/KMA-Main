@@ -1,33 +1,23 @@
-import React from 'react'
-import { motion } from 'framer-motion'
+import React from "react"
+import { cn } from "@/lib/utils"
 
-export function LoadingSpinner() {
+export function LoadingSpinner({ className, label = "Loading" }) {
   return (
-    <div className="flex items-center justify-center min-h-[200px]">
-      <motion.div
-        className="flex flex-col items-center gap-4"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.3 }}
-      >
-        <motion.div
-          className="h-12 w-12 rounded-full border-4 border-primary border-t-transparent"
-          animate={{ rotate: 360 }}
-          transition={{
-            duration: 1,
-            repeat: Infinity,
-            ease: "linear"
-          }}
-        />
-        <motion.p
-          className="text-muted-foreground text-sm"
-          initial={{ opacity: 0, y: 5 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-        >
-          Loading...
-        </motion.p>
-      </motion.div>
+    <div
+      className={cn(
+        "flex min-h-[220px] w-full flex-col items-center justify-center gap-3 text-[var(--kma-ink-muted)]",
+        className
+      )}
+      role="status"
+      aria-live="polite"
+    >
+      <span className="relative flex h-9 w-9 items-center justify-center">
+        <span className="absolute inset-0 rounded-full border border-[var(--kma-line-strong)]" />
+        <span className="h-9 w-9 animate-spin rounded-full border-2 border-transparent border-t-[var(--kma-brass)]" />
+      </span>
+      <span className="text-[11px] uppercase tracking-[0.2em]">{label}</span>
     </div>
   )
 }
+
+export default LoadingSpinner

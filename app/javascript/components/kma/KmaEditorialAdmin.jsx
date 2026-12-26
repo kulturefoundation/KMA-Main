@@ -17,7 +17,23 @@ const STATUS_BADGE = {
   cleared: "border-emerald-400/50 text-emerald-300",
   documented_only: "border-sky-400/50 text-sky-300",
   disputed: "border-red-400/50 text-red-300",
+  available: "border-emerald-500/40 text-emerald-300",
+  unavailable: "border-amber-500/50 text-amber-300",
+  deleted: "border-red-500/50 text-red-300",
+  sync_failed: "border-red-500/50 text-red-300",
+  failed: "border-red-500/50 text-red-300",
+  ok: "border-emerald-500/40 text-emerald-300",
 }
+
+const CREDIT_ROLES = [
+  "primary",
+  "featured",
+  "composer",
+  "producer",
+  "performer",
+  "ensemble",
+  "archival_subject",
+]
 
 const NEXT_STATUS_OPTIONS = {
   imported: ["organised", "under_review", "restricted"],
@@ -81,15 +97,26 @@ export default function KmaEditorialAdmin() {
   const [contributions, setContributions] = useState([])
   const [audit, setAudit] = useState([])
   const [analytics, setAnalytics] = useState(null)
+  const [importHistory, setImportHistory] = useState({ runs: [], failures: [], references: [] })
 
-  const [fetchMode, setFetchMode] = useState("handle")
+  const [fetchMode, setFetchMode] = useState("search")
   const [fetchQuery, setFetchQuery] = useState("")
+  const [discoverGenre, setDiscoverGenre] = useState("")
+  const [discoverResults, setDiscoverResults] = useState(null)
+  const [discoverOffset, setDiscoverOffset] = useState(0)
+  const [selectedDiscoverIds, setSelectedDiscoverIds] = useState([])
+  const [importFilter, setImportFilter] = useState("all")
+  const [batchSummary, setBatchSummary] = useState(null)
+  const [reconcileSummary, setReconcileSummary] = useState(null)
+  const [importingAction, setImportingAction] = useState("")
   const [trackFilter, setTrackFilter] = useState("")
   const [previewUrl, setPreviewUrl] = useState("")
+  const [creditDraft, setCreditDraft] = useState({ artist_profile_id: "", role: "featured" })
 
   // Draft forms
   const [newArtist, setNewArtist] = useState({
     display_name: "",
+    aliases_text: "",
     life_status: "living",
     catalogue_tier: "established",
     country: "",
@@ -121,9 +148,10 @@ export default function KmaEditorialAdmin() {
   const loadAll = useCallback(async () => {
     setLoading(true)
     try {
-      const [ov, imp, tr, ar, rel, pl, st, ap, cl, ed, co, au, an] = await Promise.all([
+      const [ov, imp, ih, tr, ar, rel, pl, st, ap, cl, ed, co, au, an] = await Promise.all([
         apiJson("/api/admin/overview"),
         apiJson("/api/admin/imports"),
+        apiJson("/api/admin/import-history"),
         apiJson("/api/admin/tracks"),
         apiJson("/api/admin/artists"),
         apiJson("/api/admin/releases"),
@@ -138,6 +166,11 @@ export default function KmaEditorialAdmin() {
       ])
       setOverview(ov)
       setImports(imp.imports || [])
+      setImportHistory({
+        runs: ih.runs || [],
+        failures: ih.failures || [],
+        references: ih.references || [],
+      })
       setTracks(tr.tracks || [])
       setArtists(ar.artists || [])
       setReleases(rel.releases || [])
@@ -163,10 +196,66 @@ export default function KmaEditorialAdmin() {
     loadAll()
   }, [loadAll])
 
+  const handleDiscoverAudius = async (nextOffset = 0) => {
+    if (fetchMode !== "trending" && !fetchQuery.trim()) return
+    setImportingAction("discover")
+    showNotice("", "")
+    setBatchSummary(null)
+    try {
+      const res = await apiJson("/api/admin/audius/discover", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: fetchMode,
+          query: fetchMode === "trending" ? "" : fetchQuery.trim(),
+          genre: fetchMode === "trending" && discoverGenre.trim() ? discoverGenre.trim() : undefined,
+          limit: 20,
+          offset: nextOffset,
+        }),
+      })
+      setDiscoverResults(res)
+      setDiscoverOffset(nextOffset)
+      setSelectedDiscoverIds([])
+      showNotice(
+        "success",
+        `Previewing ${res.items.length} track(s) from ${res.source} (offset ${nextOffset}). Nothing has been saved or published.`
+      )
+    } catch (err) {
+      showNotice("error", err.message)
+    } finally {
+      setImportingAction("")
+    }
+  }
+
+  const handleImportSelected = async () => {
+    if (selectedDiscoverIds.length === 0) return
+    setImportingAction("batch")
+    showNotice("", "")
+    try {
+      const res = await apiJson("/api/admin/audius/import-batch", {
+        method: "POST",
+        body: JSON.stringify({ track_ids: selectedDiscoverIds }),
+      })
+      setBatchSummary(res)
+      setSelectedDiscoverIds([])
+      showNotice(
+        res.summary.failed > 0 ? "error" : "success",
+        `Batch import complete: ${res.summary.created} new, ${res.summary.updated} refreshed, ${res.summary.duplicates} flagged duplicates, ${res.summary.failed} failed. Nothing was auto-published.`
+      )
+      await loadAll()
+      if (discoverResults) {
+        await handleDiscoverAudius(discoverOffset)
+      }
+    } catch (err) {
+      showNotice("error", err.message)
+    } finally {
+      setImportingAction("")
+    }
+  }
+
   const handleFetchAudius = async (e) => {
     e.preventDefault()
     if (fetchMode !== "trending" && !fetchQuery.trim()) return
-    setLoading(true)
+    setImportingAction("fetch")
     showNotice("", "")
     try {
       const res = await apiJson("/api/admin/audius/fetch", {
@@ -185,7 +274,45 @@ export default function KmaEditorialAdmin() {
     } catch (err) {
       showNotice("error", err.message)
     } finally {
-      setLoading(false)
+      setImportingAction("")
+    }
+  }
+
+  const handleReconcileCatalogue = async (importIds) => {
+    setImportingAction("reconcile")
+    showNotice("", "")
+    try {
+      const res = await apiJson("/api/admin/audius/reconcile", {
+        method: "POST",
+        body: JSON.stringify(importIds ? { import_ids: importIds } : {}),
+      })
+      setReconcileSummary(res.summary)
+      showNotice(
+        res.summary.failed > 0 || res.summary.unavailable > 0 || res.summary.deleted > 0 ? "error" : "success",
+        `Reconciled ${res.summary.checked} snapshot(s): ${res.summary.unchanged} unchanged, ${res.summary.updated} updated, ${res.summary.reappeared} reappeared, ${res.summary.unavailable + res.summary.deleted} unavailable/deleted, ${res.summary.failed} failed. KMA editorial metadata preserved.`
+      )
+      await loadAll()
+    } catch (err) {
+      showNotice("error", err.message)
+    } finally {
+      setImportingAction("")
+    }
+  }
+
+  const handleRetryImport = async (imp) => {
+    setImportingAction(`retry:${imp.id}`)
+    showNotice("", "")
+    try {
+      const res = await apiJson(`/api/admin/imports/${imp.id}/retry`, { method: "POST" })
+      showNotice(
+        res.result.outcome === "failed" ? "error" : "success",
+        `Reconcile "${imp.title}": ${res.result.outcome} — ${res.result.summary}`
+      )
+      await loadAll()
+    } catch (err) {
+      showNotice("error", err.message)
+    } finally {
+      setImportingAction("")
     }
   }
 
@@ -193,9 +320,12 @@ export default function KmaEditorialAdmin() {
     try {
       const res = await apiJson(`/api/admin/imports/${imp.id}/organise`, {
         method: "POST",
-        body: JSON.stringify({ title: imp.title }),
+        body: JSON.stringify({ title: imp.title, auto_match_artist: true }),
       })
-      showNotice("success", `Imported "${imp.title}" into KMA Catalogue as an unpublished draft. Complete the checklist below to publish.`)
+      const matchMsg = res?.matched_artist_reason
+        ? ` Auto-matched artist via ${res.matched_artist_reason.replaceAll("_", " ")}.`
+        : ""
+      showNotice("success", `Imported "${imp.title}" into KMA Catalogue as an unpublished draft.${matchMsg} Complete the checklist below to publish.`)
       await loadAll()
       if (res?.track) {
         setSelectedTrack({ ...res.track, artist_credits: res.track.artist_credits || [] })
@@ -291,23 +421,32 @@ export default function KmaEditorialAdmin() {
 
   const handleSaveArtist = async (e) => {
     e.preventDefault()
+    const payload = {
+      ...newArtist,
+      aliases: String(newArtist.aliases_text || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    }
+    delete payload.aliases_text
     try {
       if (editingArtistId) {
         await apiJson(`/api/admin/artists/${editingArtistId}`, {
           method: "PATCH",
-          body: JSON.stringify(newArtist),
+          body: JSON.stringify(payload),
         })
         showNotice("success", `Updated artist profile "${newArtist.display_name}".`)
       } else {
         await apiJson("/api/admin/artists", {
           method: "POST",
-          body: JSON.stringify(newArtist),
+          body: JSON.stringify(payload),
         })
         showNotice("success", `Created artist profile "${newArtist.display_name}".`)
       }
       setEditingArtistId(null)
       setNewArtist({
         display_name: "",
+        aliases_text: "",
         life_status: "living",
         catalogue_tier: "established",
         country: "",
@@ -421,6 +560,12 @@ export default function KmaEditorialAdmin() {
   }
 
   const filteredTracks = trackFilter ? tracks.filter((t) => t.editorial_status === trackFilter) : tracks
+  const filteredImports = imports.filter((imp) => {
+    if (importFilter === "all") return true
+    if (importFilter === "failed") return imp.last_sync_status === "failed" || imp.provider_availability === "sync_failed"
+    if (importFilter === "unavailable") return imp.provider_availability === "unavailable" || imp.provider_availability === "deleted"
+    return imp.import_status === importFilter
+  })
 
   return (
     <div className="min-h-screen bg-[#0a0a08] text-[#faf8f3]">
@@ -517,8 +662,12 @@ export default function KmaEditorialAdmin() {
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                ["Audius Imports", overview.counts.provider_imports, `${overview.counts.duplicates} flagged duplicates`],
-                ["Published Tracks", overview.counts.tracks_by_status.published, `${overview.counts.tracks_total} total in KMA`],
+                [
+                  "Audius Imports",
+                  overview.counts.provider_imports,
+                  `${overview.counts.duplicates} duplicates · ${overview.counts.failed_imports || 0} failed · ${overview.counts.unavailable_imports || 0} unavailable`,
+                ],
+                ["Published Tracks", overview.counts.tracks_by_status.published, `${overview.counts.tracks_total} total · ${overview.counts.provider_references || 0} refs`],
                 ["Artist Records", overview.counts.artists_published, `${overview.counts.legacy_artists} legacy / deceased`],
                 ["Pending Reviews", overview.counts.pending_applications + overview.counts.pending_claims + overview.counts.pending_edits + overview.counts.pending_contributions, "Apps · Claims · Edits · Corrections"],
               ].map(([label, value, sub]) => (
@@ -598,24 +747,41 @@ export default function KmaEditorialAdmin() {
         {/* AUDIUS IMPORT */}
         {tab === "imports" && (
           <div className="space-y-8">
-            <form onSubmit={handleFetchAudius} className="border border-[#2a2720] bg-[#12110e] p-6">
-              <p className="text-[11px] uppercase tracking-[0.2em] text-[#9a7938]">Step 1 · Fetch from Audius Infrastructure</p>
-              <h2 className="mt-2 font-serif text-3xl">Import recordings for review</h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                handleDiscoverAudius(0)
+              }}
+              className="border border-[#2a2720] bg-[#12110e] p-6"
+            >
+              <p className="text-[11px] uppercase tracking-[0.2em] text-[#9a7938]">Step 1 · Discover & Preview on Audius</p>
+              <h2 className="mt-2 font-serif text-3xl">Search, preview, and import selectively</h2>
               <p className="mt-2 max-w-2xl text-sm text-[#8c8577]">
-                Fetched tracks are stored as raw provider snapshots and checked for duplicates. Nothing fetched here is ever published automatically.
+                Preview metadata, duplicate warnings, and artist matches before importing into KMA. Importing registers a provider snapshot only — nothing is ever auto-approved or published.
               </p>
               <div className="mt-5 flex flex-wrap gap-3">
                 <select
                   value={fetchMode}
-                  onChange={(e) => setFetchMode(e.target.value)}
+                  onChange={(e) => {
+                    setFetchMode(e.target.value)
+                    setDiscoverResults(null)
+                    setSelectedDiscoverIds([])
+                  }}
                   className="border border-[#3a352c] bg-[#0a0a08] px-3 py-2.5 text-sm text-[#faf8f3]"
                 >
-                  <option value="handle">By Audius Handle</option>
                   <option value="search">Search Audius Tracks</option>
+                  <option value="handle">By Audius Handle</option>
                   <option value="track_id">By Audius Track ID</option>
-                  <option value="trending">Trending on Audius (preview import)</option>
+                  <option value="trending">Trending on Audius</option>
                 </select>
-                {fetchMode !== "trending" && (
+                {fetchMode === "trending" ? (
+                  <input
+                    value={discoverGenre}
+                    onChange={(e) => setDiscoverGenre(e.target.value)}
+                    placeholder="Optional genre filter"
+                    className="min-w-[200px] border border-[#3a352c] bg-[#0a0a08] px-4 py-2.5 text-sm text-[#faf8f3]"
+                  />
+                ) : (
                   <input
                     value={fetchQuery}
                     onChange={(e) => setFetchQuery(e.target.value)}
@@ -624,81 +790,357 @@ export default function KmaEditorialAdmin() {
                   />
                 )}
                 <button
-                  disabled={loading}
+                  type="submit"
+                  disabled={loading || Boolean(importingAction)}
                   className="bg-[#9a7938] px-6 py-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#0a0a08] disabled:opacity-50"
                 >
-                  {loading ? "Fetching…" : "Fetch from Audius"}
+                  {importingAction === "discover" ? "Searching…" : "Discover & Preview"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFetchAudius}
+                  disabled={loading || Boolean(importingAction)}
+                  className="border border-[#3a352c] px-4 py-2.5 text-xs uppercase tracking-[0.14em] text-[#d6cebe] hover:border-[#9a7938] disabled:opacity-50"
+                >
+                  {importingAction === "fetch" ? "Fetching…" : "Fetch All Directly"}
                 </button>
               </div>
             </form>
 
+            {discoverResults && (
+              <div className="border border-[#9a7938]/40 bg-[#14120d] p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#9a7938]">
+                      Preview Results · {discoverResults.source}
+                    </p>
+                    <h3 className="mt-1 font-serif text-2xl">
+                      {discoverResults.items.length} track(s) (offset {discoverResults.offset})
+                    </h3>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const selectable = discoverResults.items
+                          .filter((i) => !i.already_imported)
+                          .map((i) => i.id)
+                        setSelectedDiscoverIds(
+                          selectedDiscoverIds.length === selectable.length ? [] : selectable
+                        )
+                      }}
+                      className="border border-[#3a352c] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#d6cebe]"
+                    >
+                      Select Unimported
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedDiscoverIds.length === 0 || Boolean(importingAction)}
+                      onClick={handleImportSelected}
+                      className="bg-[#9a7938] px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#0a0a08] disabled:opacity-40"
+                    >
+                      {importingAction === "batch"
+                        ? "Importing…"
+                        : `Import Selected (${selectedDiscoverIds.length})`}
+                    </button>
+                  </div>
+                </div>
+
+                {discoverResults.items.length === 0 ? (
+                  <p className="mt-4 text-sm text-[#8c8577]">No matching tracks returned from Audius.</p>
+                ) : (
+                  <div className="mt-4 divide-y divide-[#2a2720]">
+                    {discoverResults.items.map((item) => {
+                      const checked = selectedDiscoverIds.includes(item.id)
+                      return (
+                        <div key={item.id} className="flex flex-col gap-3 py-3 lg:flex-row lg:items-center lg:justify-between">
+                          <label className="flex flex-1 cursor-pointer items-start gap-3">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                setSelectedDiscoverIds((prev) =>
+                                  e.target.checked
+                                    ? Array.from(new Set([...prev, item.id]))
+                                    : prev.filter((id) => id !== item.id)
+                                )
+                              }}
+                              className="mt-1.5"
+                            />
+                            {item.artwork_url ? (
+                              <img src={item.artwork_url} alt="" className="h-12 w-12 object-cover" />
+                            ) : (
+                              <div className="h-12 w-12 bg-[#222019]" />
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-serif text-lg">{item.title}</span>
+                                {item.already_imported && (
+                                  <span className="border border-emerald-500/40 px-2 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
+                                    Imported
+                                  </span>
+                                )}
+                                {!item.is_available && (
+                                  <span className="border border-amber-500/50 px-2 py-0.5 font-mono text-[10px] uppercase text-amber-300">
+                                    Unavailable
+                                  </span>
+                                )}
+                                {item.is_deleted && (
+                                  <span className="border border-red-500/50 px-2 py-0.5 font-mono text-[10px] uppercase text-red-300">
+                                    Deleted
+                                  </span>
+                                )}
+                                {item.is_stream_gated && (
+                                  <span className="border border-amber-500/40 px-2 py-0.5 font-mono text-[10px] uppercase text-amber-200">
+                                    Gated
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-[#9a9386]">
+                                {item.artist_name} (@{item.artist_handle}) · {item.genre || "Uncategorized"} · ID: <span className="font-mono">{item.id}</span>
+                              </p>
+                              <p className="font-mono text-[11px] text-[#706a5e]">
+                                Audius: {item.provider_play_count.toLocaleString()} plays · {item.provider_favorite_count} favs
+                                {item.isrc ? ` · ISRC: ${item.isrc}` : ""}
+                                {item.suggested_artist
+                                  ? ` · Matches KMA artist "${item.suggested_artist.display_name}" (${item.suggested_artist.match_reason.replaceAll("_", " ")})`
+                                  : ""}
+                              </p>
+                              {item.duplicate_matches?.length > 0 && (
+                                <p className="mt-0.5 text-xs text-amber-300">
+                                  Duplicate check: {item.duplicate_matches.map((m) => m.reason).join(" ")}
+                                </p>
+                              )}
+                            </div>
+                          </label>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+
+                <div className="mt-4 flex items-center justify-between border-t border-[#2a2720] pt-4 text-xs">
+                  <button
+                    type="button"
+                    disabled={discoverOffset === 0 || Boolean(importingAction)}
+                    onClick={() => handleDiscoverAudius(Math.max(0, discoverOffset - 20))}
+                    className="border border-[#3a352c] px-3 py-1.5 uppercase disabled:opacity-40"
+                  >
+                    ← Prev Page
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!discoverResults.has_more || Boolean(importingAction)}
+                    onClick={() => handleDiscoverAudius(discoverResults.next_offset ?? discoverOffset + 20)}
+                    className="border border-[#3a352c] px-3 py-1.5 uppercase disabled:opacity-40"
+                  >
+                    Next Page →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {batchSummary && (
+              <div className="border border-[#2a2720] bg-[#12110e] p-4 text-xs">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-[#9a7938]">Last Batch Import Result</p>
+                <p className="mt-1 text-[#d6cebe]">
+                  Requested {batchSummary.summary.requested}: {batchSummary.summary.created} new · {batchSummary.summary.updated} refreshed · {batchSummary.summary.duplicates} duplicates · {batchSummary.summary.failed} failed
+                </p>
+                {batchSummary.results.some((r) => r.status === "failed") && (
+                  <ul className="mt-2 space-y-1 text-red-300">
+                    {batchSummary.results
+                      .filter((r) => r.status === "failed")
+                      .map((r) => (
+                        <li key={r.external_track_id} className="font-mono">
+                          {r.external_track_id}: {r.error_code} — {r.error_message}
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
             <div className="border border-[#2a2720] bg-[#12110e] p-6">
-              <h3 className="font-serif text-2xl">Imported Provider Snapshots ({imports.length})</h3>
-              {imports.length === 0 ? (
-                <p className="mt-4 text-sm text-[#8c8577]">No Audius tracks imported yet. Use the form above to fetch tracks.</p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-serif text-2xl">Imported Provider Snapshots ({filteredImports.length})</h3>
+                  {reconcileSummary && (
+                    <p className="mt-1 font-mono text-[11px] text-[#8c8577]">
+                      Last reconcile: {reconcileSummary.checked} checked · {reconcileSummary.updated} updated · {reconcileSummary.unavailable + reconcileSummary.deleted} unavailable/deleted · {reconcileSummary.failed} failed
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={importFilter}
+                    onChange={(e) => setImportFilter(e.target.value)}
+                    className="border border-[#3a352c] bg-[#0a0a08] px-3 py-1.5 text-xs text-[#faf8f3]"
+                  >
+                    <option value="all">All snapshots ({imports.length})</option>
+                    <option value="imported">Imported</option>
+                    <option value="duplicate">Duplicates</option>
+                    <option value="linked">Linked</option>
+                    <option value="failed">Sync Failed</option>
+                    <option value="unavailable">Unavailable / Deleted</option>
+                    <option value="ignored">Ignored</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={imports.length === 0 || Boolean(importingAction)}
+                    onClick={() => handleReconcileCatalogue()}
+                    className="border border-[#9a7938] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#e6c98b] hover:bg-[#9a7938]/15 disabled:opacity-40"
+                  >
+                    {importingAction === "reconcile" ? "Reconciling…" : "Reconcile Catalogue"}
+                  </button>
+                </div>
+              </div>
+              {filteredImports.length === 0 ? (
+                <p className="mt-4 text-sm text-[#8c8577]">No Audius snapshots in this view yet.</p>
               ) : (
                 <div className="mt-4 divide-y divide-[#222019]">
-                  {imports.map((imp) => (
-                    <div key={imp.id} className="flex flex-col gap-3 py-4 lg:flex-row lg:items-center lg:justify-between">
-                      <div className="flex items-start gap-4">
-                        {imp.artwork_url ? (
-                          <img src={imp.artwork_url} alt="" className="h-14 w-14 object-cover" />
-                        ) : (
-                          <div className="h-14 w-14 bg-[#222019]" />
-                        )}
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-serif text-xl">{imp.title}</p>
-                            <span className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${STATUS_BADGE[imp.import_status] || ""}`}>
-                              {imp.import_status}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xs text-[#9a9386]">
-                            {imp.external_artist_name} (@{imp.external_artist_handle}) · ID: <span className="font-mono">{imp.external_track_id}</span>
-                            {imp.isrc ? ` · ISRC: ${imp.isrc}` : ""}
-                            {imp.license ? ` · License: ${imp.license}` : ""}
-                          </p>
-                          <p className="mt-1 font-mono text-[11px] text-[#706a5e]">
-                            Audius snapshot: {imp.provider_play_count.toLocaleString()} plays · {imp.provider_favorite_count} favs · Streamable: {imp.is_streamable ? "yes" : "no"}
-                          </p>
-                          {imp.duplicate_matches?.length > 0 && (
-                            <p className="mt-1 text-xs text-amber-300">
-                              ⚠ {imp.duplicate_matches.map((m) => m.reason).join(" ")}
+                  {filteredImports.map((imp) => {
+                    const availability = imp.provider_availability || "available"
+                    const syncStatus = imp.last_sync_status || "ok"
+                    return (
+                      <div key={imp.id} className="flex flex-col gap-3 py-4 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex items-start gap-4">
+                          {imp.artwork_url ? (
+                            <img src={imp.artwork_url} alt="" className="h-14 w-14 object-cover" />
+                          ) : (
+                            <div className="h-14 w-14 bg-[#222019]" />
+                          )}
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-serif text-xl">{imp.title}</p>
+                              <span className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${STATUS_BADGE[imp.import_status] || ""}`}>
+                                {imp.import_status}
+                              </span>
+                              <span className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${STATUS_BADGE[availability] || ""}`}>
+                                {availability.replaceAll("_", " ")}
+                              </span>
+                              {syncStatus !== "ok" && (
+                                <span className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${STATUS_BADGE[syncStatus] || ""}`}>
+                                  sync: {syncStatus}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-xs text-[#9a9386]">
+                              {imp.external_artist_name} (@{imp.external_artist_handle}) · ID: <span className="font-mono">{imp.external_track_id}</span>
+                              {imp.isrc ? ` · ISRC: ${imp.isrc}` : ""}
+                              {imp.license ? ` · License: ${imp.license}` : ""}
                             </p>
+                            <p className="mt-1 font-mono text-[11px] text-[#706a5e]">
+                              Audius snapshot: {imp.provider_play_count.toLocaleString()} plays · {imp.provider_favorite_count} favs · Streamable: {imp.is_streamable ? "yes" : "no"}
+                              {imp.last_reconciled_at ? ` · Reconciled: ${new Date(imp.last_reconciled_at).toLocaleString()}` : ""}
+                            </p>
+                            {imp.last_error_message && (
+                              <p className="mt-1 text-xs text-red-300">
+                                {imp.last_error_code ? `[${imp.last_error_code}] ` : ""}{imp.last_error_message}
+                                {imp.failed_attempts > 0 ? ` (${imp.failed_attempts} failed attempt${imp.failed_attempts === 1 ? "" : "s"})` : ""}
+                              </p>
+                            )}
+                            {imp.duplicate_matches?.length > 0 && (
+                              <p className="mt-1 text-xs text-amber-300">
+                                Duplicate check: {imp.duplicate_matches.map((m) => m.reason).join(" ")}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewUrl(`/api/admin/imports/${imp.id}/stream`)}
+                            className="border border-[#3a352c] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#d6cebe] hover:border-[#9a7938]"
+                          >
+                            Preview
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(importingAction)}
+                            onClick={() => handleRetryImport(imp)}
+                            className="border border-[#3a352c] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#e6c98b] hover:border-[#9a7938] disabled:opacity-40"
+                          >
+                            {importingAction === `retry:${imp.id}`
+                              ? "Syncing…"
+                              : syncStatus === "failed"
+                                ? "Retry Sync"
+                                : "Reconcile"}
+                          </button>
+                          {!imp.linked_track_id && imp.import_status !== "ignored" && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleOrganiseImport(imp)}
+                                className="bg-[#faf8f3] px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider text-[#0a0a08]"
+                              >
+                                Add to Catalogue
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleIgnoreImport(imp)}
+                                className="border border-[#3a352c] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#8c8577]"
+                              >
+                                Ignore
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setPreviewUrl(`/api/admin/imports/${imp.id}/stream`)}
-                          className="border border-[#3a352c] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#d6cebe] hover:border-[#9a7938]"
-                        >
-                          Preview
-                        </button>
-                        {!imp.linked_track_id && imp.import_status !== "ignored" && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleOrganiseImport(imp)}
-                              className="bg-[#faf8f3] px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider text-[#0a0a08]"
-                            >
-                              Add to Catalogue
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleIgnoreImport(imp)}
-                              className="border border-[#3a352c] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#8c8577]"
-                            >
-                              Ignore
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="border border-[#2a2720] bg-[#12110e] p-6">
+                <h3 className="font-serif text-2xl">Provider Track References ({importHistory.references.length})</h3>
+                <p className="mt-1 text-xs text-[#8c8577]">Authoritative mapping between KMA tracks and external Audius identifiers.</p>
+                {importHistory.references.length === 0 ? (
+                  <p className="mt-4 text-sm text-[#8c8577]">No linked provider references yet. Organise an imported track to create one.</p>
+                ) : (
+                  <div className="mt-4 divide-y divide-[#222019] text-xs">
+                    {importHistory.references.map((ref) => (
+                      <div key={ref.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                        <div>
+                          <p className="font-medium text-[#faf8f3]">{ref.track_title || ref.track_id}</p>
+                          <p className="font-mono text-[11px] text-[#8c8577]">
+                            {ref.provider_slug}:{ref.external_track_id} · track: {ref.track_editorial_status || "—"}
+                          </p>
+                          {(ref.duplicate_external_ref || ref.multiple_refs_on_track) && (
+                            <p className="text-[11px] text-amber-300">
+                              Duplicate or multiple reference detected — review before publishing.
+                            </p>
+                          )}
+                        </div>
+                        <span className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${STATUS_BADGE[ref.provider_availability] || ""}`}>
+                          {ref.provider_availability}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="border border-[#2a2720] bg-[#12110e] p-6">
+                <h3 className="font-serif text-2xl">Import & Sync History ({importHistory.runs.length})</h3>
+                <p className="mt-1 text-xs text-[#8c8577]">Recent Audius fetches, batch imports, retries, and reconciliation runs.</p>
+                {importHistory.runs.length === 0 ? (
+                  <p className="mt-4 text-sm text-[#8c8577]">No import or reconciliation runs recorded yet.</p>
+                ) : (
+                  <div className="mt-4 divide-y divide-[#222019] text-xs">
+                    {importHistory.runs.slice(0, 15).map((run) => (
+                      <div key={run.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                        <div>
+                          <span className="font-mono text-[#e6c98b]">{run.action}</span>
+                          <span className="ml-2 text-[#8c8577]">{run.entity_id}</span>
+                        </div>
+                        <span className="text-[#706a5e]">{new Date(run.created_at).toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -822,9 +1264,28 @@ export default function KmaEditorialAdmin() {
 
                   {selectedTrack.provider_snapshot && (
                     <div className="border border-[#2a2720] bg-[#0d0c09] p-3 text-xs text-[#8c8577]">
-                      <p className="font-mono text-[10px] uppercase text-[#9a7938]">Preserved Audius Snapshot (read-only)</p>
-                      <p className="mt-1">Original title: {selectedTrack.provider_snapshot.original_title} · External ID: {selectedTrack.provider_snapshot.external_track_id}</p>
-                      <p className="mt-1">Audius plays: {selectedTrack.provider_snapshot.audius_play_count} · KMA plays: {selectedTrack.kma_play_count}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-mono text-[10px] uppercase text-[#9a7938]">Preserved Audius Snapshot (read-only)</p>
+                        <span className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${STATUS_BADGE[selectedTrack.provider_snapshot.provider_availability || "available"] || ""}`}>
+                          {(selectedTrack.provider_snapshot.provider_availability || "available").replaceAll("_", " ")}
+                        </span>
+                      </div>
+                      <p className="mt-1">
+                        Original title: {selectedTrack.provider_snapshot.original_title} · External ID: {selectedTrack.provider_snapshot.external_track_id}
+                      </p>
+                      <p className="mt-1">
+                        Audius plays (external): {selectedTrack.provider_snapshot.audius_play_count} · KMA plays (internal): {selectedTrack.kma_play_count}
+                      </p>
+                      {selectedTrack.provider_snapshot.editorial_divergences?.length > 0 && (
+                        <p className="mt-1 text-amber-300">
+                          KMA editorial {selectedTrack.provider_snapshot.editorial_divergences.join(", ")} differs from upstream Audius metadata (KMA edits preserved).
+                        </p>
+                      )}
+                      {selectedTrack.provider_snapshot.last_error_message && (
+                        <p className="mt-1 text-red-300">
+                          Sync notice: {selectedTrack.provider_snapshot.last_error_message}
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -843,26 +1304,86 @@ export default function KmaEditorialAdmin() {
                         <input type="number" value={selectedTrack.release_year || ""} onChange={(e) => setSelectedTrack({ ...selectedTrack, release_year: e.target.value })} className="mt-1 w-full border border-[#3a352c] bg-[#0a0a08] px-3 py-2 text-sm text-[#faf8f3]" />
                       </label>
                     </div>
-                    <label className="block">
-                      <span className="uppercase tracking-wider text-[#8c8577]">Primary KMA Artist Profile</span>
-                      <select
-                        value={selectedTrack.artist_credits?.[0]?.artist_profile_id || ""}
-                        onChange={(e) =>
-                          setSelectedTrack({
-                            ...selectedTrack,
-                            artist_credits: e.target.value
-                              ? [{ artist_profile_id: e.target.value, role: "primary", credit_notes: "", position: 0 }]
-                              : [],
-                          })
-                        }
-                        className="mt-1 w-full border border-[#3a352c] bg-[#0a0a08] px-3 py-2 text-sm text-[#faf8f3]"
-                      >
-                        <option value="">— Select artist profile —</option>
-                        {artists.map((a) => (
-                          <option key={a.id} value={a.id}>{a.display_name} ({a.life_status})</option>
-                        ))}
-                      </select>
-                    </label>
+                    <div className="space-y-2 border border-[#2a2720] bg-[#0e0d0a] p-3">
+                      <span className="uppercase tracking-wider text-[#8c8577]">Credited KMA Artists ({(selectedTrack.artist_credits || []).length})</span>
+                      {(selectedTrack.artist_credits || []).length === 0 ? (
+                        <p className="text-[#706a5e]">No artist credits linked yet.</p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {(selectedTrack.artist_credits || []).map((credit, idx) => {
+                            const matched = artists.find((a) => a.id === credit.artist_profile_id)
+                            return (
+                              <div key={`${credit.artist_profile_id}-${credit.role}-${idx}`} className="flex items-center justify-between gap-2 border border-[#2a2720] px-2.5 py-1.5">
+                                <span className="text-[#faf8f3]">
+                                  {matched?.display_name || credit.artist_profile_id}
+                                  <span className="ml-2 font-mono text-[10px] uppercase text-[#9a7938]">{credit.role}</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedTrack({
+                                      ...selectedTrack,
+                                      artist_credits: (selectedTrack.artist_credits || []).filter((_, i) => i !== idx),
+                                    })
+                                  }
+                                  className="text-[10px] uppercase text-red-300 hover:underline"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <select
+                          value={creditDraft.artist_profile_id}
+                          onChange={(e) => setCreditDraft({ ...creditDraft, artist_profile_id: e.target.value })}
+                          className="min-w-[160px] flex-1 border border-[#3a352c] bg-[#0a0a08] px-2 py-1.5 text-xs text-[#faf8f3]"
+                        >
+                          <option value="">— Select artist —</option>
+                          {artists.map((a) => (
+                            <option key={a.id} value={a.id}>{a.display_name} ({a.life_status})</option>
+                          ))}
+                        </select>
+                        <select
+                          value={creditDraft.role}
+                          onChange={(e) => setCreditDraft({ ...creditDraft, role: e.target.value })}
+                          className="border border-[#3a352c] bg-[#0a0a08] px-2 py-1.5 text-xs text-[#faf8f3]"
+                        >
+                          {CREDIT_ROLES.map((r) => (
+                            <option key={r} value={r}>{r.replaceAll("_", " ")}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!creditDraft.artist_profile_id) return
+                            const current = selectedTrack.artist_credits || []
+                            const exists = current.some(
+                              (c) => c.artist_profile_id === creditDraft.artist_profile_id && c.role === creditDraft.role
+                            )
+                            if (exists) return
+                            setSelectedTrack({
+                              ...selectedTrack,
+                              artist_credits: [
+                                ...current,
+                                {
+                                  artist_profile_id: creditDraft.artist_profile_id,
+                                  role: creditDraft.role,
+                                  credit_notes: "",
+                                  position: current.length,
+                                },
+                              ],
+                            })
+                            setCreditDraft({ ...creditDraft, artist_profile_id: "" })
+                          }}
+                          className="border border-[#9a7938] px-3 py-1.5 text-[10px] uppercase text-[#e6c98b]"
+                        >
+                          + Add Credit
+                        </button>
+                      </div>
+                    </div>
                     <label className="block">
                       <span className="uppercase tracking-wider text-[#8c8577]">Release</span>
                       <select
@@ -951,6 +1472,7 @@ export default function KmaEditorialAdmin() {
                 {editingArtistId ? "Edit Artist Record" : "Create Artist / Legacy Record"}
               </p>
               <input required placeholder="Display name" value={newArtist.display_name} onChange={(e) => setNewArtist({ ...newArtist, display_name: e.target.value })} className="w-full border border-[#3a352c] bg-[#0a0a08] px-3 py-2 text-sm text-[#faf8f3]" />
+              <input placeholder="Aliases / former names (comma-separated, used for import matching)" value={newArtist.aliases_text || ""} onChange={(e) => setNewArtist({ ...newArtist, aliases_text: e.target.value })} className="w-full border border-[#3a352c] bg-[#0a0a08] px-3 py-2 text-sm text-[#faf8f3]" />
               <div className="grid grid-cols-3 gap-2">
                 <select value={newArtist.life_status} onChange={(e) => setNewArtist({ ...newArtist, life_status: e.target.value })} className="border border-[#3a352c] bg-[#0a0a08] px-2 py-2 text-sm">
                   <option value="living">Living</option>
@@ -1006,10 +1528,13 @@ export default function KmaEditorialAdmin() {
                           {a.catalogue_tier} · {a.life_status} · {a.verification_status}
                         </p>
                         <h3 className="mt-1 font-serif text-2xl">{a.display_name}</h3>
+                        {Array.isArray(a.aliases) && a.aliases.length > 0 && (
+                          <p className="text-[11px] text-[#9a7938]">Also known as: {a.aliases.join(", ")}</p>
+                        )}
                         <p className="text-xs text-[#8c8577]">{[a.place_of_origin, a.country, a.active_years].filter(Boolean).join(" · ")}</p>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        <button type="button" onClick={() => { setEditingArtistId(a.id); setNewArtist({ ...newArtist, ...a, portrait_url: a.portrait_url || "", publish: Boolean(a.published_at) }) }} className="border border-[#3a352c] px-2.5 py-1 text-[10px] uppercase">Edit</button>
+                        <button type="button" onClick={() => { setEditingArtistId(a.id); setNewArtist({ ...newArtist, ...a, aliases_text: Array.isArray(a.aliases) ? a.aliases.join(", ") : "", portrait_url: a.portrait_url || "", publish: Boolean(a.published_at) }) }} className="border border-[#3a352c] px-2.5 py-1 text-[10px] uppercase">Edit</button>
                         <button type="button" onClick={() => handleToggleArtistPublish(a)} className={`px-2.5 py-1 text-[10px] uppercase ${a.published_at ? "border border-stone-500 text-stone-300" : "bg-[#9a7938] text-[#0a0a08]"}`}>
                           {a.published_at ? "Unpublish" : "Publish"}
                         </button>

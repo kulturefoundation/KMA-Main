@@ -17,7 +17,6 @@ import useAuthStore from "@/stores/authStore"
 import useAudioStore from "@/stores/audioStore"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
 import {
   Table,
   TableBody,
@@ -27,11 +26,12 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { getUserDisplayName } from "@/utils/userDisplayName"
+import { KmaEqualizer } from "@/components/kma/KmaMotion"
 
 const VIEW_MODES = [
-  { id: "list", label: "Lista", icon: List },
-  { id: "grid", label: "Grilla", icon: Grid2x2 },
-  { id: "compact-grid", label: "Mosaico", icon: LayoutGrid },
+  { id: "list", label: "List", icon: List },
+  { id: "grid", label: "Grid", icon: Grid2x2 },
+  { id: "compact-grid", label: "Mosaic", icon: LayoutGrid },
 ]
 
 function formatDuration(seconds) {
@@ -43,27 +43,23 @@ function formatDuration(seconds) {
 
 function formatLikedDate(value) {
   if (!value) return "--"
-
   return new Date(value).toLocaleDateString()
 }
 
 function trackArtistsLabel(track) {
   if (track.artists?.length) {
-    return track.artists
-      .map((artist) => getUserDisplayName(artist))
-      .join(", ")
+    return track.artists.map((artist) => getUserDisplayName(artist)).join(", ")
   }
-
   return getUserDisplayName(track.user)
 }
 
 function getViewModeLabel(viewMode) {
-  return VIEW_MODES.find((mode) => mode.id === viewMode)?.label || "Lista"
+  return VIEW_MODES.find((mode) => mode.id === viewMode)?.label || "List"
 }
 
 function LikedTrackViewToggle({ viewMode, onChange }) {
   return (
-    <div className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 p-1">
+    <div className="inline-flex items-center gap-1 border border-[var(--kma-line)] bg-[var(--kma-surface)] p-1">
       {VIEW_MODES.map((mode) => {
         const Icon = mode.icon
         const active = viewMode === mode.id
@@ -76,10 +72,10 @@ function LikedTrackViewToggle({ viewMode, onChange }) {
             aria-label={mode.label}
             title={mode.label}
             className={cn(
-              "inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors",
+              "inline-flex h-9 w-9 items-center justify-center transition-colors",
               active
-                ? "bg-white text-black"
-                : "text-muted-foreground hover:bg-white/10 hover:text-white"
+                ? "bg-[var(--kma-brass)] text-[var(--kma-brass-ink)]"
+                : "text-[var(--kma-ink-muted)] hover:bg-[var(--kma-surface-raised)] hover:text-[var(--kma-ink)]"
             )}
           >
             <Icon className="h-4 w-4" />
@@ -94,32 +90,30 @@ function LikedTrackGridCard({ track, isCurrent, isPlaying, compact, onPlay }) {
   return (
     <article
       className={cn(
-        "group rounded-[24px] border border-white/10 bg-white/5 transition-colors hover:bg-white/[0.08]",
+        "group border border-[var(--kma-line)] bg-[var(--kma-surface)] transition-colors hover:border-[var(--kma-brass)]/70",
         compact ? "p-2" : "p-3"
       )}
     >
-      <div className="relative overflow-hidden rounded-[18px] bg-white/5">
+      <div className="relative overflow-hidden bg-[var(--kma-surface-raised)]">
         <img
           src={track.cover_url?.large || track.cover_url?.medium || track.cover_url?.small}
           alt={track.title}
-          className={cn(
-            "aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]",
-            compact ? "rounded-[16px]" : "rounded-[18px]"
-          )}
+          className="aspect-square w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
         />
 
         <button
           type="button"
           onClick={() => onPlay(track.id)}
+          aria-label={isCurrent && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
           className={cn(
-            "absolute bottom-3 right-3 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-all hover:scale-[1.03] hover:bg-primary/90",
-            compact ? "h-10 w-10" : "h-11 w-11"
+            "absolute bottom-2.5 right-2.5 inline-flex items-center justify-center rounded-full bg-[var(--kma-brass)] text-[var(--kma-brass-ink)] shadow-md transition-transform hover:scale-105 hover:bg-[var(--kma-brass-strong)]",
+            compact ? "h-9 w-9" : "h-10 w-10"
           )}
         >
           {isCurrent && isPlaying ? (
-            <Pause className="h-4 w-4" />
+            <Pause className="h-4 w-4 fill-current" />
           ) : (
-            <Play className="ml-0.5 h-4 w-4" />
+            <Play className="ml-0.5 h-4 w-4 fill-current" />
           )}
         </button>
       </div>
@@ -128,27 +122,21 @@ function LikedTrackGridCard({ track, isCurrent, isPlaying, compact, onPlay }) {
         <Link
           to={track.url}
           className={cn(
-            "block font-medium transition-colors hover:text-white",
-            compact ? "line-clamp-2 text-sm" : "truncate text-base",
-            isCurrent ? "text-primary" : "text-foreground"
+            "block font-serif transition-colors hover:text-[var(--kma-brass)]",
+            compact ? "line-clamp-2 text-base" : "truncate text-xl",
+            isCurrent ? "text-[var(--kma-brass)]" : "text-[var(--kma-ink)]"
           )}
         >
           {track.title}
         </Link>
 
-        <p className={cn("text-muted-foreground", compact ? "line-clamp-2 text-xs" : "truncate text-sm")}>
+        <p className={cn("text-[var(--kma-ink-secondary)]", compact ? "line-clamp-1 text-xs" : "truncate text-xs")}>
           {trackArtistsLabel(track)}
         </p>
 
-        <div className={cn("text-muted-foreground", compact ? "space-y-1 text-[11px]" : "space-y-1 text-xs")}>
-          <p className="truncate">{track.album_title || "Single"}</p>
-          {!compact && (
-            <div className="flex items-center justify-between gap-3">
-              <span className="truncate">{formatLikedDate(track.liked_at)}</span>
-              <span>{formatDuration(track.duration)}</span>
-            </div>
-          )}
-          {compact && <p>{formatDuration(track.duration)}</p>}
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--kma-ink-muted)]">
+          <span className="truncate">{compact ? formatDuration(track.duration) : track.album_title || "Single"}</span>
+          {!compact && <span className="font-mono tabular-nums">{formatDuration(track.duration)}</span>}
         </div>
       </div>
     </article>
@@ -175,13 +163,11 @@ export default function LikedTracks() {
 
   const syncLikedQueue = useCallback((trackIds) => {
     if (!trackIds.length) return
-
     useAudioStore.setState({ playlist: trackIds })
   }, [])
 
   useEffect(() => {
     if (typeof window === "undefined") return
-
     window.localStorage.setItem("liked-tracks-view-mode", viewMode)
   }, [viewMode])
 
@@ -203,15 +189,13 @@ export default function LikedTracks() {
         })
 
         if (!response.ok) {
-          throw new Error("No se pudieron cargar tus me gusta.")
+          throw new Error("Could not load your liked tracks.")
         }
 
         const nextData = await response.json
         if (!cancelled) {
           setData((previousData) => {
-            if (initialPage || !previousData) {
-              return nextData
-            }
+            if (initialPage || !previousData) return nextData
 
             const previousIds = new Set(previousData.collection.map((track) => track.id))
             const appendedTracks = nextData.collection.filter((track) => !previousIds.has(track.id))
@@ -221,7 +205,6 @@ export default function LikedTracks() {
               collection: [...previousData.collection, ...appendedTracks],
             }
           })
-
         }
       } catch (fetchError) {
         if (!cancelled) {
@@ -233,23 +216,19 @@ export default function LikedTracks() {
 
           toast({
             title: "Error",
-            description: initialPage ? fetchError.message : "No se pudieron cargar más tracks.",
+            description: initialPage ? fetchError.message : "Could not load more tracks.",
             variant: "destructive",
           })
         }
       } finally {
         if (!cancelled) {
-          if (initialPage) {
-            setLoading(false)
-          } else {
-            setLoadingMore(false)
-          }
+          if (initialPage) setLoading(false)
+          else setLoadingMore(false)
         }
       }
     }
 
     fetchLikedTracks()
-
     return () => {
       cancelled = true
     }
@@ -261,54 +240,42 @@ export default function LikedTracks() {
     const sentinel = loadMoreRef.current
     const hasMore = Boolean(metadata.next_page)
 
-    if (!sentinel || loading || loadingMore || error || !hasMore) {
-      return undefined
-    }
+    if (!sentinel || loading || loadingMore || error || !hasMore) return undefined
 
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries[0]?.isIntersecting) return
-
         setPage((currentPage) => {
           const nextPage = metadata.next_page
           if (!nextPage || currentPage >= nextPage) return currentPage
-
           return nextPage
         })
       },
-      {
-        root: null,
-        rootMargin: "0px 0px 320px 0px",
-        threshold: 0.1,
-      }
+      { root: null, rootMargin: "0px 0px 320px 0px", threshold: 0.1 }
     )
 
     observer.observe(sentinel)
-
-    return () => {
-      observer.disconnect()
-    }
+    return () => observer.disconnect()
   }, [error, loading, loadingMore, metadata.next_page])
 
   const tracks = data?.collection || []
-  const queueTrackIds = data?.liked_playlist?.track_ids?.map((trackId) => `${trackId}`) || tracks.map((track) => `${track.id}`)
+  const queueTrackIds =
+    data?.liked_playlist?.track_ids?.map((trackId) => `${trackId}`) ||
+    tracks.map((track) => `${track.id}`)
   const isLikedPlaylistActive = queueTrackIds.includes(`${currentTrackId}`)
 
   const playAll = () => {
     if (!tracks.length) return
-
     if (isPlaying && isLikedPlaylistActive) {
       pause()
       return
     }
-
     syncLikedQueue(queueTrackIds)
     play(queueTrackIds[0] || tracks[0].id)
   }
 
   const playShuffle = () => {
     if (!queueTrackIds.length) return
-
     const shuffledTrackIds = [...queueTrackIds].sort(() => Math.random() - 0.5)
     syncLikedQueue(shuffledTrackIds)
     play(shuffledTrackIds[0])
@@ -316,119 +283,112 @@ export default function LikedTracks() {
 
   const handleTrackPlay = (trackId) => {
     const active = `${currentTrackId}` === `${trackId}`
-
     syncLikedQueue(queueTrackIds)
-
     if (active && isPlaying) {
       pause()
       return
     }
-
     pause()
     play(trackId)
   }
 
   return (
-    <div className="min-h-screen overflow-hidden rounded-[32px] bg-background text-foreground">
-      <div
-        className="border-b border-border px-6 py-8 text-primary-foreground md:px-10 md:py-10"
-        data-flat-surface="primary"
-        style={{
-          backgroundImage:
-            "linear-gradient(180deg, color-mix(in srgb, var(--primary) 94%, var(--background)), color-mix(in srgb, var(--primary) 62%, var(--background)))",
-        }}
-      >
-        <div className="mx-auto flex max-w-6xl flex-col gap-8 md:flex-row md:items-end">
-          <div
-            className="flex h-40 w-40 items-center justify-center rounded-[28px]"
-            data-flat-surface="primary"
-            style={{
-              backgroundImage:
-                "linear-gradient(135deg, var(--primary), var(--accent), var(--chart-2))",
-              boxShadow:
-                "0 20px 80px color-mix(in srgb, var(--foreground) 22%, transparent)",
-            }}
-          >
-            <Heart className="h-16 w-16 fill-current text-primary-foreground" />
+    <main className="min-h-screen bg-[var(--kma-canvas)] text-[var(--kma-ink)] transition-colors duration-300">
+      <div className="border-b border-[var(--kma-line)] bg-[#090908] text-[#f5efe3]">
+        <div className="mx-auto flex max-w-6xl flex-col gap-7 px-4 py-12 sm:px-6 md:flex-row md:items-end lg:px-8 lg:py-16">
+          <div className="flex h-32 w-32 shrink-0 items-center justify-center border border-[#d2b066]/40 bg-[radial-gradient(circle_at_30%_25%,rgba(210,176,102,0.28),#11100e_75%)] md:h-40 md:w-40">
+            <Heart className="h-14 w-14 fill-current text-[#d2b066]" />
           </div>
 
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium uppercase tracking-[0.22em] text-primary-foreground/70">
-              Playlist
+            <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[#d2b066]">
+              Personal Library · KMA Heritage Sounds
             </p>
-            <h1 className="mt-2 text-4xl font-black tracking-tight text-primary-foreground md:text-7xl">
-              Tus me gusta
+            <h1 className="mt-2 font-serif text-5xl font-normal leading-[1.03] sm:text-6xl">
+              Liked Tracks
             </h1>
-            <p className="mt-4 text-sm text-primary-foreground/75 md:text-base">
-              {getUserDisplayName(currentUser)} · {data?.liked_playlist?.tracks_count || 0} canciones
+            <p className="mt-3 text-sm text-[#cac2b2]">
+              {getUserDisplayName(currentUser)} ·{" "}
+              <span className="font-mono tabular-nums">{data?.liked_playlist?.tracks_count || 0}</span>{" "}
+              saved recording{(data?.liked_playlist?.tracks_count || 0) === 1 ? "" : "s"}
             </p>
           </div>
         </div>
       </div>
 
-      <div className="mx-auto max-w-6xl px-6 py-6 md:px-10">
-        <div className="mb-6 flex flex-col gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+        <div className="mb-8 flex flex-col gap-4 border-b border-[var(--kma-line)] pb-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <Button
+            <button
               type="button"
-              size="icon"
               onClick={playAll}
               disabled={!tracks.length}
-              className="h-14 w-14 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+              aria-label={isPlaying && isLikedPlaylistActive ? "Pause liked tracks" : "Play liked tracks"}
+              className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--kma-brass)] text-[var(--kma-brass-ink)] transition-colors hover:bg-[var(--kma-brass-strong)] disabled:opacity-40"
             >
               {isPlaying && isLikedPlaylistActive ? (
-                <Pause className="h-6 w-6" />
+                <Pause className="h-5 w-5 fill-current" />
               ) : (
-                <Play className="ml-0.5 h-6 w-6" />
+                <Play className="ml-0.5 h-5 w-5 fill-current" />
               )}
-            </Button>
+            </button>
 
-            <Button
+            <button
               type="button"
-              variant="ghost"
-              size="icon"
               onClick={playShuffle}
               disabled={!tracks.length}
-              className="h-11 w-11 rounded-full text-white/80 hover:bg-white/10 hover:text-white"
+              aria-label="Shuffle liked tracks"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--kma-line-strong)] text-[var(--kma-ink-secondary)] transition-colors hover:border-[var(--kma-brass)] hover:text-[var(--kma-brass)] disabled:opacity-40"
             >
-              <Shuffle className="h-5 w-5" />
-            </Button>
+              <Shuffle className="h-4 w-4" />
+            </button>
           </div>
 
           <LikedTrackViewToggle viewMode={viewMode} onChange={setViewMode} />
         </div>
 
         {loading && (
-          <div className="flex min-h-64 items-center justify-center text-sm text-muted-foreground">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            Cargando tus me gusta...
+          <div className="flex min-h-60 items-center justify-center text-sm text-[var(--kma-ink-muted)]">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin text-[var(--kma-brass)]" />
+            Loading your liked tracks…
           </div>
         )}
 
         {!loading && error && (
-          <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-100">
+          <div className="border border-rose-500/40 bg-rose-500/10 p-5 text-sm text-rose-400">
             {error}
           </div>
         )}
 
         {!loading && !error && !tracks.length && (
-          <div className="rounded-2xl border border-dashed border-white/15 bg-white/5 p-8 text-sm text-muted-foreground">
-            Aún no tienes tracks marcados con me gusta.
+          <div className="border border-[var(--kma-line)] bg-[var(--kma-surface)] p-10 text-center">
+            <p className="font-serif text-3xl font-normal text-[var(--kma-ink)]">
+              No liked tracks yet
+            </p>
+            <p className="mx-auto mt-2 max-w-md text-sm text-[var(--kma-ink-secondary)]">
+              Press the heart icon while listening to save recordings to your personal library.
+            </p>
+            <Link
+              to="/tracks"
+              className="mt-6 inline-block bg-[var(--kma-brass)] px-6 py-2.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--kma-brass-ink)]"
+            >
+              Explore Music
+            </Link>
           </div>
         )}
 
         {!loading && !error && tracks.length > 0 && (
           <>
             {viewMode === "list" ? (
-              <div className="overflow-hidden rounded-[28px] border border-white/10 bg-white/5">
+              <div className="overflow-hidden border border-[var(--kma-line)] bg-[var(--kma-surface)]">
                 <Table>
                   <TableHeader>
-                    <TableRow className="border-white/10 hover:bg-transparent">
-                      <TableHead className="w-12 px-4 text-center">#</TableHead>
-                      <TableHead>Título</TableHead>
-                      <TableHead className="hidden md:table-cell">Álbum</TableHead>
-                      <TableHead className="hidden lg:table-cell">Agregado</TableHead>
-                      <TableHead className="w-20 text-right">
+                    <TableRow className="border-[var(--kma-line)] hover:bg-transparent">
+                      <TableHead className="w-12 px-4 text-center text-[var(--kma-ink-muted)]">#</TableHead>
+                      <TableHead className="text-[var(--kma-ink-muted)]">Title</TableHead>
+                      <TableHead className="hidden text-[var(--kma-ink-muted)] md:table-cell">Release</TableHead>
+                      <TableHead className="hidden text-[var(--kma-ink-muted)] lg:table-cell">Added</TableHead>
+                      <TableHead className="w-20 text-right text-[var(--kma-ink-muted)]">
                         <Clock3 className="ml-auto h-4 w-4" />
                       </TableHead>
                     </TableRow>
@@ -442,22 +402,23 @@ export default function LikedTracks() {
                         <TableRow
                           key={track.id}
                           className={cn(
-                            "group border-white/5 hover:bg-white/5",
-                            isCurrent && "bg-primary/10"
+                            "group border-[var(--kma-line)] hover:bg-[var(--kma-surface-raised)]/60",
+                            isCurrent && "bg-[var(--kma-brass-soft)]"
                           )}
                         >
                           <TableCell className="px-4 text-center">
                             <button
                               type="button"
                               onClick={() => handleTrackPlay(track.id)}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-white/10 hover:text-white"
+                              aria-label={isCurrent && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--kma-ink-muted)] transition-colors hover:text-[var(--kma-brass)]"
                             >
                               {isCurrent && isPlaying ? (
-                                <Pause className="h-4 w-4" />
+                                <KmaEqualizer active bars={3} />
                               ) : (
                                 <>
-                                  <span className="group-hover:hidden">{index + 1}</span>
-                                  <Play className="hidden h-4 w-4 group-hover:block" />
+                                  <span className="font-mono text-xs tabular-nums group-hover:hidden">{index + 1}</span>
+                                  <Play className="hidden h-3.5 w-3.5 fill-current group-hover:block" />
                                 </>
                               )}
                             </button>
@@ -468,34 +429,34 @@ export default function LikedTracks() {
                               <img
                                 src={track.cover_url?.small || track.cover_url?.medium}
                                 alt={track.title}
-                                className="h-11 w-11 rounded-lg object-cover"
+                                className="h-11 w-11 border border-[var(--kma-line)] object-cover"
                               />
                               <div className="min-w-0">
                                 <Link
                                   to={track.url}
                                   className={cn(
-                                    "block truncate font-medium transition-colors hover:text-white",
-                                    isCurrent ? "text-primary" : "text-foreground"
+                                    "block truncate font-serif text-lg transition-colors hover:text-[var(--kma-brass)]",
+                                    isCurrent ? "text-[var(--kma-brass)]" : "text-[var(--kma-ink)]"
                                   )}
                                 >
                                   {track.title}
                                 </Link>
-                                <p className="truncate text-sm text-muted-foreground">
+                                <p className="truncate text-xs text-[var(--kma-ink-muted)]">
                                   {trackArtistsLabel(track)}
                                 </p>
                               </div>
                             </div>
                           </TableCell>
 
-                          <TableCell className="hidden md:table-cell text-muted-foreground">
+                          <TableCell className="hidden text-xs text-[var(--kma-ink-secondary)] md:table-cell">
                             {track.album_title || "Single"}
                           </TableCell>
 
-                          <TableCell className="hidden lg:table-cell text-muted-foreground">
+                          <TableCell className="hidden font-mono text-xs text-[var(--kma-ink-muted)] lg:table-cell">
                             {formatLikedDate(track.liked_at)}
                           </TableCell>
 
-                          <TableCell className="text-right text-muted-foreground">
+                          <TableCell className="text-right font-mono text-xs tabular-nums text-[var(--kma-ink-muted)]">
                             {formatDuration(track.duration)}
                           </TableCell>
                         </TableRow>
@@ -530,30 +491,29 @@ export default function LikedTracks() {
               </div>
             )}
 
-            <div className="mt-6 flex items-center justify-between gap-4">
-              <p className="text-sm text-muted-foreground">
-                {metadata.total_count || 0} tracks guardados
+            <div className="mt-6 flex items-center justify-between gap-4 text-xs text-[var(--kma-ink-muted)]">
+              <p>
+                <span className="font-mono tabular-nums">{metadata.total_count || 0}</span> saved track
+                {(metadata.total_count || 0) === 1 ? "" : "s"}
               </p>
-              <p className="text-sm text-muted-foreground">
+              <p>
                 {metadata.total_pages > 1
-                  ? `Página ${metadata.current_page || 1} de ${metadata.total_pages}`
+                  ? `Page ${metadata.current_page || 1} of ${metadata.total_pages}`
                   : getViewModeLabel(viewMode)}
               </p>
             </div>
 
             {loadingMore && (
-              <div className="mt-4 flex items-center justify-center text-sm text-muted-foreground">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Cargando más tracks...
+              <div className="mt-4 flex items-center justify-center text-sm text-[var(--kma-ink-muted)]">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-[var(--kma-brass)]" />
+                Loading more tracks…
               </div>
             )}
 
-            {metadata.next_page && (
-              <div ref={loadMoreRef} aria-hidden="true" className="h-4" />
-            )}
+            {metadata.next_page && <div ref={loadMoreRef} aria-hidden="true" className="h-4" />}
           </>
         )}
       </div>
-    </div>
+    </main>
   )
 }

@@ -12,6 +12,7 @@ import type {
   DbProfileEdit,
   DbProfileManager,
   DbProviderImport,
+  DbProviderTrackReference,
   DbRelease,
   DbRightsDeclaration,
   DbStory,
@@ -155,9 +156,12 @@ export class SupabasePersistenceRepository {
 
     const [
       importsRes,
+      providerRefsRes,
       artistsRes,
+      artistAliasesRes,
       managersRes,
       releasesRes,
+      releaseTracksRes,
       tracksRes,
       trackArtistsRes,
       rightsRes,
@@ -175,9 +179,12 @@ export class SupabasePersistenceRepository {
       auditRes,
     ] = await Promise.all([
       this.supabase.from("provider_imports").select("*").order("fetched_at", { ascending: false }),
+      this.supabase.from("provider_track_references").select("*").order("created_at", { ascending: false }),
       this.supabase.from("artist_profiles").select("*").order("created_at", { ascending: false }),
+      this.supabase.from("artist_aliases").select("*"),
       this.supabase.from("artist_profile_managers").select("*"),
       this.supabase.from("releases").select("*").order("created_at", { ascending: false }),
+      this.supabase.from("release_tracks").select("*"),
       this.supabase.from("tracks").select("*").order("created_at", { ascending: false }),
       this.supabase.from("track_artists").select("*").order("position", { ascending: true }),
       this.supabase.from("rights_declarations").select("*").order("created_at", { ascending: false }),
@@ -235,7 +242,39 @@ export class SupabasePersistenceRepository {
         imported_by: r.imported_by ?? null,
         fetched_at: r.fetched_at,
         last_synced_at: r.last_synced_at,
+        provider_availability:
+          r.provider_availability || r.raw_metadata?.provider_availability || "available",
+        last_sync_status: r.last_sync_status || r.raw_metadata?.last_sync_status || "ok",
+        last_error_code: r.last_error_code ?? r.raw_metadata?.last_error_code ?? null,
+        last_error_message: r.last_error_message ?? r.raw_metadata?.last_error_message ?? null,
+        failed_attempts:
+          typeof r.failed_attempts === "number"
+            ? r.failed_attempts
+            : Number(r.raw_metadata?.failed_attempts || 0),
+        last_reconciled_at: r.last_reconciled_at ?? r.raw_metadata?.last_reconciled_at ?? null,
       })) as DbProviderImport[]
+    }
+
+    if (providerRefsRes.data) {
+      target.provider_track_references = providerRefsRes.data.map((r: any) => ({
+        id: r.id,
+        track_id: r.track_id,
+        provider_slug: r.provider_slug,
+        external_track_id: r.external_track_id,
+        external_permalink: r.external_permalink ?? null,
+        provider_import_id: r.provider_import_id ?? null,
+        is_primary: Boolean(r.is_primary),
+        last_verified_at: r.last_verified_at ?? null,
+        created_at: r.created_at,
+      })) as DbProviderTrackReference[]
+    }
+
+    const aliasesByArtist = new Map<string, string[]>()
+    for (const row of (artistAliasesRes.data || []) as any[]) {
+      if (!row?.artist_profile_id || !row?.alias_name) continue
+      const list = aliasesByArtist.get(row.artist_profile_id) || []
+      if (!list.includes(row.alias_name)) list.push(row.alias_name)
+      aliasesByArtist.set(row.artist_profile_id, list)
     }
 
     if (artistsRes.data) {
@@ -244,6 +283,7 @@ export class SupabasePersistenceRepository {
         slug: r.slug,
         display_name: r.display_name,
         sort_name: r.sort_name || r.display_name,
+        aliases: aliasesByArtist.get(r.id) || [],
         biography: r.biography || "",
         historical_background: r.historical_background || "",
         musical_contributions: r.musical_contributions || "",
@@ -312,6 +352,13 @@ export class SupabasePersistenceRepository {
       creditsByTrack.set(c.track_id, list)
     }
 
+    const releaseIdByTrack = new Map<string, string>()
+    for (const rt of (releaseTracksRes.data || []) as any[]) {
+      if (rt?.track_id && rt?.release_id && !releaseIdByTrack.has(rt.track_id)) {
+        releaseIdByTrack.set(rt.track_id, rt.release_id)
+      }
+    }
+
     if (tracksRes.data) {
       target.tracks = tracksRes.data.map((r: any) => ({
         id: r.id,
@@ -319,7 +366,7 @@ export class SupabasePersistenceRepository {
         title: r.title,
         description: r.description || "",
         story_context: r.story_context || "",
-        release_id: r.release_id ?? null,
+        release_id: r.release_id ?? releaseIdByTrack.get(r.id) ?? null,
         source_import_id: r.source_import_id ?? null,
         genre: r.genre || "",
         mood: r.mood ?? null,
@@ -612,6 +659,12 @@ export class SupabasePersistenceRepository {
             musical_key: imp.musical_key,
             is_downloadable: imp.is_downloadable,
             duplicate_matches: imp.duplicate_matches,
+            provider_availability: imp.provider_availability || "available",
+            last_sync_status: imp.last_sync_status || "ok",
+            last_error_code: imp.last_error_code ?? null,
+            last_error_message: imp.last_error_message ?? null,
+            failed_attempts: imp.failed_attempts ?? 0,
+            last_reconciled_at: imp.last_reconciled_at ?? null,
           },
           import_status: imp.import_status,
           duplicate_of_track_id: imp.duplicate_of_track_id,
@@ -619,6 +672,12 @@ export class SupabasePersistenceRepository {
           imported_by: imp.imported_by,
           fetched_at: imp.fetched_at,
           last_synced_at: imp.last_synced_at,
+          provider_availability: imp.provider_availability || "available",
+          last_sync_status: imp.last_sync_status || "ok",
+          last_error_code: imp.last_error_code ?? null,
+          last_error_message: imp.last_error_message ?? null,
+          failed_attempts: imp.failed_attempts ?? 0,
+          last_reconciled_at: imp.last_reconciled_at ?? null,
         })),
         { onConflict: "id" }
       )
@@ -739,6 +798,68 @@ export class SupabasePersistenceRepository {
           created_at: rd.created_at,
         })),
         { onConflict: "id" }
+      )
+    }
+
+    const aliasRows = data.artist_profiles.flatMap((a) =>
+      (Array.isArray(a.aliases) ? a.aliases : [])
+        .map((alias) => alias.trim())
+        .filter(Boolean)
+        .map((alias_name) => ({
+          artist_profile_id: a.id,
+          alias_name,
+          alias_type: "also_known_as",
+        }))
+    )
+    if (aliasRows.length > 0) {
+      await this.supabase
+        .from("artist_aliases")
+        .upsert(aliasRows, { onConflict: "artist_profile_id,alias_name" })
+    }
+
+    const creditRows = data.tracks.flatMap((t) =>
+      (t.artist_credits || []).map((c, idx) => ({
+        track_id: t.id,
+        artist_profile_id: c.artist_profile_id,
+        role: c.role || "primary",
+        credit_notes: c.credit_notes || "",
+        position: typeof c.position === "number" ? c.position : idx,
+      }))
+    )
+    if (creditRows.length > 0) {
+      await this.supabase
+        .from("track_artists")
+        .upsert(creditRows, { onConflict: "track_id,artist_profile_id,role" })
+    }
+
+    const releaseTrackRows = data.tracks
+      .filter((t) => Boolean(t.release_id))
+      .map((t) => ({
+        release_id: t.release_id as string,
+        track_id: t.id,
+        disc_number: 1,
+        position: t.track_number ?? 0,
+      }))
+    if (releaseTrackRows.length > 0) {
+      await this.supabase
+        .from("release_tracks")
+        .upsert(releaseTrackRows, { onConflict: "release_id,track_id" })
+    }
+
+    if (data.provider_track_references.length > 0) {
+      await this.supabase.from("provider_track_references").upsert(
+        data.provider_track_references.map((ref) => ({
+          id: ref.id,
+          track_id: ref.track_id,
+          provider_slug: ref.provider_slug,
+          external_track_id: ref.external_track_id,
+          external_permalink: ref.external_permalink,
+          provider_import_id: ref.provider_import_id,
+          is_primary: ref.is_primary,
+          last_verified_at: ref.last_verified_at,
+          created_at: ref.created_at,
+        })),
+        { onConflict: "provider_slug,external_track_id" }
       )
     }
   }

@@ -62,14 +62,14 @@ export default function TrackShow() {
 
   if (!track) {
     return (
-      <main className="min-h-[60vh] bg-[#faf8f3] px-6 py-20 text-center text-[#0a0a08]">
+      <main className="min-h-[60vh] bg-[var(--kma-canvas)] px-6 py-20 text-center text-[var(--kma-ink)]">
         <h1 className="font-serif text-3xl">Recording not found</h1>
-        <p className="mt-3 text-sm text-[#6a655a]">
+        <p className="mt-3 text-sm text-[var(--kma-ink-muted)]">
           This recording is not currently published in the KMA catalogue.
         </p>
         <Link
           to="/tracks"
-          className="mt-6 inline-block text-xs uppercase tracking-[0.16em] text-[#9a7938] hover:underline"
+          className="mt-6 inline-block text-xs uppercase tracking-[0.16em] text-[var(--kma-brass)] hover:underline"
         >
           ← Back to published recordings
         </Link>
@@ -106,18 +106,18 @@ export default function TrackShow() {
   }
 
   return (
-    <main className="min-h-screen bg-[#faf8f3] text-[#0a0a08]">
+    <main className="min-h-screen bg-[var(--kma-canvas)] text-[var(--kma-ink)]">
       <div className="mx-auto max-w-5xl px-5 py-12 sm:px-8">
         <Link
           to="/tracks"
-          className="text-xs uppercase tracking-[0.2em] text-[#9a7938]"
+          className="text-xs uppercase tracking-[0.2em] text-[var(--kma-brass)]"
         >
           ← Published catalogue
         </Link>
 
-        <header className="mt-8 grid gap-8 border-b border-[#d9d3c6] pb-10 md:grid-cols-[1fr_280px]">
+        <header className="mt-8 grid gap-8 border-b border-[var(--kma-line)] pb-10 md:grid-cols-[1fr_280px]">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#9a7938]">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--kma-brass)]">
               {[
                 track.genre,
                 track.release_year,
@@ -130,17 +130,17 @@ export default function TrackShow() {
               {track.title}
             </h1>
             {credits.length > 0 && (
-              <div className="mt-4 flex flex-wrap gap-2 text-sm text-[#4f4b43]">
+              <div className="mt-4 flex flex-wrap gap-2 text-sm text-[var(--kma-ink-secondary)]">
                 {credits.map((artist, idx) => (
                   <React.Fragment key={artist.id}>
                     <Link
                       to={`/artists/${artist.slug}`}
-                      className="font-medium underline-offset-4 hover:text-[#9a7938] hover:underline"
+                      className="font-medium underline-offset-4 hover:text-[var(--kma-brass)] hover:underline"
                     >
                       {artist.display_name}
                     </Link>
                     {artist.role && artist.role !== "primary" && (
-                      <span className="text-xs text-[#777064]">
+                      <span className="text-xs text-[var(--kma-ink-muted)]">
                         ({artist.role.replaceAll("_", " ")})
                       </span>
                     )}
@@ -157,8 +157,8 @@ export default function TrackShow() {
                 disabled={!isPlayable}
                 className={`inline-flex items-center gap-2 px-5 py-2.5 text-xs font-medium uppercase tracking-[0.16em] transition ${
                   isPlayable
-                    ? "bg-[#0a0a08] text-[#faf8f3] hover:bg-[#9a7938]"
-                    : "cursor-not-allowed border border-[#d9d3c6] bg-[#f4efe3] text-[#777064]"
+                    ? "bg-[var(--kma-brass)] text-[var(--kma-brass-ink)] hover:bg-[var(--kma-brass)]"
+                    : "cursor-not-allowed border border-[var(--kma-line)] bg-[#f4efe3] text-[var(--kma-ink-muted)]"
                 }`}
               >
                 {isCurrentTrackPlaying ? (
@@ -178,10 +178,10 @@ export default function TrackShow() {
                 size="sm"
                 onClick={handleLike}
                 disabled={isLikePending}
-                className={`rounded-none bg-white text-[#0a0a08] shadow-none hover:bg-[#f4efe3] hover:text-[#0a0a08] ${
+                className={`rounded-none bg-[var(--kma-surface)] text-[var(--kma-ink)] shadow-none hover:bg-[#f4efe3] hover:text-[var(--kma-ink)] ${
                   isLiked
-                    ? "border-[#9a7938] bg-[#f4efe3] text-[#9a7938] hover:text-[#9a7938]"
-                    : "border-[#d9d3c6] hover:border-[#9a7938]"
+                    ? "border-[var(--kma-brass)] bg-[#f4efe3] text-[var(--kma-brass)] hover:text-[var(--kma-brass)]"
+                    : "border-[var(--kma-line)] hover:border-[var(--kma-brass)]"
                 }`}
               >
                 <Heart className={`mr-1.5 h-4 w-4 ${isLiked ? "fill-current" : ""}`} />
@@ -196,7 +196,7 @@ export default function TrackShow() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="rounded-none border-[#d9d3c6] bg-white text-[#0a0a08] shadow-none hover:border-[#9a7938] hover:bg-[#f4efe3] hover:text-[#0a0a08]"
+                  className="rounded-none border-[var(--kma-line)] bg-[var(--kma-surface)] text-[var(--kma-ink)] shadow-none hover:border-[var(--kma-brass)] hover:bg-[#f4efe3] hover:text-[var(--kma-ink)]"
                 >
                   <Share2 className="mr-1.5 h-4 w-4" /> Share
                 </Button>
@@ -204,7 +204,7 @@ export default function TrackShow() {
             </div>
 
             {isPlayable ? (
-              <div className="mt-6 border border-[#d9d3c6] bg-white px-5 py-4">
+              <div className="mt-6 border border-[var(--kma-line)] bg-[var(--kma-surface)] px-5 py-4">
                 <TrackPlayer
                   url={track.audio_url}
                   peaks={track.peaks || []}
@@ -217,7 +217,7 @@ export default function TrackShow() {
                 />
               </div>
             ) : (
-              <div className="mt-6 border border-[#d9d3c6] bg-[#f4efe3] p-4 text-sm leading-6 text-[#5e5a50]">
+              <div className="mt-6 border border-[var(--kma-line)] bg-[#f4efe3] p-4 text-sm leading-6 text-[var(--kma-ink-secondary)]">
                 This recording is documented in the KMA catalogue, but audio streaming is unavailable until rights clearance is confirmed.
               </div>
             )}
@@ -227,14 +227,14 @@ export default function TrackShow() {
             <img
               src={track.cover_url?.large || track.artwork_url || "/default-sq1.jpg"}
               alt={track.title}
-              className="aspect-square w-full border border-[#d9d3c6] object-cover"
+              className="aspect-square w-full border border-[var(--kma-line)] object-cover"
             />
             {track.release && (
               <Link
                 to={`/albums/${track.release.slug}`}
-                className="mt-4 flex items-center gap-2 border border-[#d9d3c6] bg-white p-3 text-xs hover:border-[#9a7938]"
+                className="mt-4 flex items-center gap-2 border border-[var(--kma-line)] bg-[var(--kma-surface)] p-3 text-xs hover:border-[var(--kma-brass)]"
               >
-                <Disc className="h-4 w-4 text-[#9a7938]" />
+                <Disc className="h-4 w-4 text-[var(--kma-brass)]" />
                 <span>
                   From release: <strong>{track.release.title}</strong>
                   {track.release.release_year ? ` (${track.release.release_year})` : ""}
@@ -245,24 +245,24 @@ export default function TrackShow() {
         </header>
 
         {/* Context & Credits */}
-        <section className="grid gap-10 border-b border-[#d9d3c6] py-10 md:grid-cols-[1.4fr_0.6fr]">
+        <section className="grid gap-10 border-b border-[var(--kma-line)] py-10 md:grid-cols-[1.4fr_0.6fr]">
           <div className="space-y-6">
             {track.story_context && (
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#9a7938]">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--kma-brass)]">
                   Story behind the recording
                 </p>
-                <p className="mt-3 whitespace-pre-line text-base leading-8 text-[#4f4b43]">
+                <p className="mt-3 whitespace-pre-line text-base leading-8 text-[var(--kma-ink-secondary)]">
                   {track.story_context}
                 </p>
               </div>
             )}
             {track.description && (
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#9a7938]">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--kma-brass)]">
                   Catalogue notes
                 </p>
-                <p className="mt-3 whitespace-pre-line text-sm leading-7 text-[#4f4b43]">
+                <p className="mt-3 whitespace-pre-line text-sm leading-7 text-[var(--kma-ink-secondary)]">
                   {track.description}
                 </p>
               </div>
@@ -271,33 +271,33 @@ export default function TrackShow() {
 
           {/* Strictly separated metrics */}
           <aside className="space-y-4">
-            <div className="border border-[#d9d3c6] bg-white p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#9a7938]">
+            <div className="border border-[var(--kma-line)] bg-[var(--kma-surface)] p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--kma-brass)]">
                 KMA listening (internal)
               </p>
               <dl className="mt-3 space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <dt className="text-[#6a655a]">KMA plays</dt>
+                  <dt className="text-[var(--kma-ink-muted)]">KMA plays</dt>
                   <dd className="font-mono font-medium">{kmaPlays.toLocaleString()}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-[#6a655a]">KMA likes</dt>
+                  <dt className="text-[var(--kma-ink-muted)]">KMA likes</dt>
                   <dd className="font-mono font-medium">{kmaLikes.toLocaleString()}</dd>
                 </div>
               </dl>
             </div>
 
             {hasAudiusMetrics && (
-              <div className="border border-[#d9d3c6] bg-[#f4efe3] p-4">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#6a655a]">
+              <div className="border border-[var(--kma-line)] bg-[#f4efe3] p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--kma-ink-muted)]">
                   Audius-reported (external)
                 </p>
-                <p className="mt-1 text-[11px] leading-4 text-[#777064]">
+                <p className="mt-1 text-[11px] leading-4 text-[var(--kma-ink-muted)]">
                   Reported directly by the upstream audio source. Kept separate from KMA listening counts.
                 </p>
                 <dl className="mt-3 space-y-2 text-sm">
                   <div className="flex justify-between">
-                    <dt className="text-[#6a655a]">Audius plays</dt>
+                    <dt className="text-[var(--kma-ink-muted)]">Audius plays</dt>
                     <dd className="font-mono font-medium">
                       {Number(track.audius_play_count).toLocaleString()}
                     </dd>
@@ -305,7 +305,7 @@ export default function TrackShow() {
                   {track.audius_favorite_count !== null &&
                     track.audius_favorite_count !== undefined && (
                       <div className="flex justify-between">
-                        <dt className="text-[#6a655a]">Audius favourites</dt>
+                        <dt className="text-[var(--kma-ink-muted)]">Audius favourites</dt>
                         <dd className="font-mono font-medium">
                           {Number(track.audius_favorite_count).toLocaleString()}
                         </dd>
@@ -315,8 +315,8 @@ export default function TrackShow() {
               </div>
             )}
 
-            <div className="border border-[#d9d3c6] bg-white p-4 text-xs leading-5 text-[#6a655a]">
-              <p className="font-semibold uppercase tracking-[0.16em] text-[#0a0a08]">
+            <div className="border border-[var(--kma-line)] bg-[var(--kma-surface)] p-4 text-xs leading-5 text-[var(--kma-ink-muted)]">
+              <p className="font-semibold uppercase tracking-[0.16em] text-[var(--kma-ink)]">
                 Rights status
               </p>
               <p className="mt-1 capitalize">
@@ -331,8 +331,8 @@ export default function TrackShow() {
 
         {/* Linked Stories */}
         {stories.length > 0 && (
-          <section className="border-b border-[#d9d3c6] py-10">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#9a7938]">
+          <section className="border-b border-[var(--kma-line)] py-10">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--kma-brass)]">
               <BookOpen className="h-4 w-4" />
               <span>Related stories</span>
             </div>
@@ -341,9 +341,9 @@ export default function TrackShow() {
                 <Link
                   key={story.id}
                   to={`/stories/${story.slug}`}
-                  className="border border-[#d9d3c6] bg-white p-5 hover:border-[#9a7938]"
+                  className="border border-[var(--kma-line)] bg-[var(--kma-surface)] p-5 hover:border-[var(--kma-brass)]"
                 >
-                  <p className="text-[10px] uppercase tracking-[0.16em] text-[#9a7938]">
+                  <p className="text-[10px] uppercase tracking-[0.16em] text-[var(--kma-brass)]">
                     {story.story_type?.replaceAll("_", " ")}
                   </p>
                   <h3 className="mt-1 font-serif text-xl">{story.title}</h3>
@@ -355,8 +355,8 @@ export default function TrackShow() {
 
         {/* Appears on playlists */}
         {appearsOnPlaylists.length > 0 && (
-          <section className="border-b border-[#d9d3c6] py-10">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#9a7938]">
+          <section className="border-b border-[var(--kma-line)] py-10">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--kma-brass)]">
               Featured in
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -364,7 +364,7 @@ export default function TrackShow() {
                 <Link
                   key={playlist.id}
                   to={`/playlists/${playlist.slug}`}
-                  className="flex items-center gap-4 border border-[#d9d3c6] bg-white p-3 hover:border-[#9a7938]"
+                  className="flex items-center gap-4 border border-[var(--kma-line)] bg-[var(--kma-surface)] p-3 hover:border-[var(--kma-brass)]"
                 >
                   <img
                     src={playlist.cover_url?.medium || "/default-sq1.jpg"}
@@ -373,7 +373,7 @@ export default function TrackShow() {
                   />
                   <div>
                     <h3 className="font-serif text-lg">{playlist.title}</h3>
-                    <p className="text-xs text-[#777064]">
+                    <p className="text-xs text-[var(--kma-ink-muted)]">
                       Curated playlist · {playlist.tracks_count} tracks
                     </p>
                   </div>

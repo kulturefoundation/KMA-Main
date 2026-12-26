@@ -4,7 +4,7 @@ import path from "path"
 import fs from "fs"
 import { fileURLToPath } from "url"
 import { musicProvider } from "./server/providers/audius.ts"
-import type { KmaTrack } from "./server/providers/musicProvider.ts"
+import { ProviderError, type KmaTrack } from "./server/providers/musicProvider.ts"
 import {
   buildUserPayload,
   clearSessionCookie,
@@ -28,11 +28,15 @@ import {
   detectDuplicates,
   evaluateListeningEventDeduplication,
   evaluatePublishEligibility,
+  findMatchingArtistProfile,
   isAdminRole,
   isEditorialRole,
   mapStatusToReviewDecision,
+  normalizeComparableText,
+  reconcileProviderTrackSnapshot,
   slugify,
   type ListeningEventType,
+  type ReconciliationResult,
   type TrackEditorialStatus,
   type TrackRightsStatus,
   type VerificationStatus,
@@ -440,6 +444,65 @@ function buildFacets(tracks: DbTrack[]) {
   }
 }
 
+const STREAM_PROXY_TIMEOUT_MS = 10_000
+const MAX_BATCH_SIZE = 50
+
+function providerErrorHttpStatus(err: unknown): number {
+  if (err instanceof ProviderError) {
+    switch (err.kind) {
+      case "rate_limited":
+        return 429
+      case "not_found":
+        return 404
+      case "bad_request":
+        return 400
+      case "timeout":
+      case "cancelled":
+        return 504
+      case "unauthorized":
+      case "upstream_5xx":
+      case "network_error":
+      case "invalid_response":
+      default:
+        return 502
+    }
+  }
+  return 502
+}
+
+function normalizeAliases(input: unknown): string[] {
+  if (Array.isArray(input)) {
+    return Array.from(
+      new Set(input.map((v) => String(v || "").trim()).filter(Boolean))
+    ).slice(0, 25)
+  }
+  if (typeof input === "string") {
+    return Array.from(
+      new Set(
+        input
+          .split(",")
+          .map((v) => v.trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 25)
+  }
+  return []
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = STREAM_PROXY_TIMEOUT_MS
+): Promise<globalThis.Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function proxyStream(req: Request, res: Response, providerTrackId: string) {
   try {
     const upstreamUrl = await musicProvider.resolveStreamUrl(providerTrackId)
@@ -464,22 +527,26 @@ async function proxyStream(req: Request, res: Response, providerTrackId: string)
     let upstream: globalThis.Response | null = null
     let lastDebug = ""
     for (const candidate of candidates) {
-      let currentUrl = candidate
-      let resp = await fetch(currentUrl, { headers, redirect: "manual" })
-      let hops = 0
-      while (resp.status >= 300 && resp.status < 400 && hops < 5) {
-        const location = resp.headers.get("location")
-        if (!location) break
-        currentUrl = new URL(location, currentUrl).toString()
-        resp = await fetch(currentUrl, { headers, redirect: "manual" })
-        hops += 1
+      try {
+        let currentUrl = candidate
+        let resp = await fetchWithTimeout(currentUrl, { headers, redirect: "manual" })
+        let hops = 0
+        while (resp.status >= 300 && resp.status < 400 && hops < 5) {
+          const location = resp.headers.get("location")
+          if (!location) break
+          currentUrl = new URL(location, currentUrl).toString()
+          resp = await fetchWithTimeout(currentUrl, { headers, redirect: "manual" })
+          hops += 1
+        }
+        const ctype = resp.headers.get("content-type") || ""
+        if ((resp.ok || resp.status === 206) && !ctype.includes("text/html")) {
+          upstream = resp
+          break
+        }
+        lastDebug = `${new URL(candidate).host} -> ${resp.status} ${ctype} (${new URL(currentUrl).host})`
+      } catch (hopErr) {
+        lastDebug = `${new URL(candidate).host} -> ${hopErr instanceof Error ? hopErr.message : "timeout"}`
       }
-      const ctype = resp.headers.get("content-type") || ""
-      if ((resp.ok || resp.status === 206) && !ctype.includes("text/html")) {
-        upstream = resp
-        break
-      }
-      lastDebug = `${new URL(candidate).host} -> ${resp.status} ${ctype} (${new URL(currentUrl).host})`
     }
     if (!upstream) {
       console.warn("[KMA stream proxy] non-audio upstream:", lastDebug)
@@ -521,31 +588,7 @@ async function proxyStream(req: Request, res: Response, providerTrackId: string)
   }
 }
 
-function storeProviderTrackSnapshot(
-  fetched: KmaTrack,
-  actorUserId: string
-): { importRecord: DbProviderImport; created: boolean; duplicates: ReturnType<typeof detectDuplicates> } {
-  const existing = kmaStore.data.provider_imports.find(
-    (imp) => imp.provider === fetched.provider && imp.external_track_id === fetched.id
-  )
-  const now = new Date().toISOString()
-
-  if (existing) {
-    // Update mutable provider snapshot counts/availability without overwriting KMA tracks
-    existing.provider_play_count = fetched.playCount
-    existing.provider_favorite_count = fetched.favoriteCount
-    existing.provider_repost_count = fetched.repostCount
-    existing.provider_comment_count = fetched.commentCount
-    existing.is_streamable = fetched.isStreamable
-    existing.is_stream_gated = fetched.isStreamGated
-    existing.is_unlisted = fetched.isUnlisted
-    existing.artwork_url = fetched.artworkUrl || existing.artwork_url
-    existing.raw_metadata = fetched.rawMetadata
-    existing.last_synced_at = now
-    kmaStore.save()
-    return { importRecord: existing, created: false, duplicates: existing.duplicate_matches }
-  }
-
+function getDuplicateCandidatesForTrack(fetched: KmaTrack) {
   const candidate = {
     provider: fetched.provider,
     external_track_id: fetched.id,
@@ -556,7 +599,6 @@ function storeProviderTrackSnapshot(
     track_cid: fetched.trackCid,
     isrc: fetched.isrc,
   }
-
   const existingTrackSummaries = kmaStore.data.tracks.map((t) => ({
     id: t.id,
     title: t.title,
@@ -565,9 +607,121 @@ function storeProviderTrackSnapshot(
     isrc_code: t.isrc_code,
     artist_names: getTrackArtists(t).map((a) => a.display_name),
   }))
+  return detectDuplicates(candidate, kmaStore.data.provider_imports, existingTrackSummaries)
+}
 
-  const duplicates = detectDuplicates(candidate, kmaStore.data.provider_imports, existingTrackSummaries)
+function storeProviderTrackSnapshot(
+  fetched: KmaTrack,
+  actorUserId: string
+): {
+  importRecord: DbProviderImport
+  created: boolean
+  duplicates: ReturnType<typeof detectDuplicates>
+  reconciliation: ReconciliationResult | null
+} {
+  const existing = kmaStore.data.provider_imports.find(
+    (imp) => imp.provider === fetched.provider && imp.external_track_id === fetched.id
+  )
+  const now = new Date().toISOString()
+
+  if (existing) {
+    const linkedTrack = existing.linked_track_id
+      ? kmaStore.data.tracks.find((t) => t.id === existing.linked_track_id) || null
+      : null
+    const reconciliation = reconcileProviderTrackSnapshot({
+      previous: {
+        title: existing.title,
+        genre: existing.genre,
+        artwork_url: existing.artwork_url,
+        license: existing.license,
+        is_streamable: existing.is_streamable,
+        is_stream_gated: existing.is_stream_gated,
+        is_unlisted: existing.is_unlisted,
+        provider_play_count: existing.provider_play_count,
+        provider_favorite_count: existing.provider_favorite_count,
+        provider_repost_count: existing.provider_repost_count,
+        provider_comment_count: existing.provider_comment_count,
+        provider_availability: existing.provider_availability || "available",
+      },
+      upstream: {
+        title: fetched.title,
+        genre: fetched.genre || null,
+        artworkUrl: fetched.artworkUrl,
+        license: fetched.license,
+        isStreamable: fetched.isStreamable,
+        isStreamGated: fetched.isStreamGated,
+        isUnlisted: fetched.isUnlisted,
+        playCount: fetched.playCount,
+        favoriteCount: fetched.favoriteCount,
+        repostCount: fetched.repostCount,
+        commentCount: fetched.commentCount,
+        isAvailable: fetched.isAvailable,
+        isDeleted: fetched.isDeleted,
+      },
+      kmaTrack: linkedTrack
+        ? {
+            title: linkedTrack.title,
+            genre: linkedTrack.genre,
+            editorial_status: linkedTrack.editorial_status,
+          }
+        : null,
+    })
+
+    // Refresh provider snapshot only — NEVER overwrite KMA editorial tracks or auto-publish.
+    existing.title = fetched.title || existing.title
+    existing.genre = fetched.genre || existing.genre
+    existing.mood = fetched.mood ?? existing.mood
+    existing.tags = fetched.tags?.length ? fetched.tags : existing.tags
+    existing.duration_seconds = fetched.durationSeconds || existing.duration_seconds
+    existing.artwork_url = fetched.artworkUrl || existing.artwork_url
+    existing.permalink = fetched.permalink || existing.permalink
+    existing.license = fetched.license ?? existing.license
+    existing.copyright_line = fetched.copyrightLine ?? existing.copyright_line
+    existing.provider_play_count = fetched.playCount
+    existing.provider_favorite_count = fetched.favoriteCount
+    existing.provider_repost_count = fetched.repostCount
+    existing.provider_comment_count = fetched.commentCount
+    existing.is_streamable = fetched.isStreamable
+    existing.is_stream_gated = fetched.isStreamGated
+    existing.is_downloadable = fetched.isDownloadable
+    existing.is_unlisted = fetched.isUnlisted
+    existing.raw_metadata = fetched.rawMetadata
+    existing.provider_availability = reconciliation.nextAvailability
+    existing.last_sync_status =
+      reconciliation.nextAvailability === "available" ? "ok" : "unavailable"
+    existing.last_error_code = null
+    existing.last_error_message = null
+    existing.last_synced_at = now
+    existing.last_reconciled_at = now
+
+    if (linkedTrack) {
+      kmaStore.upsertProviderTrackReference({
+        trackId: linkedTrack.id,
+        providerSlug: existing.provider,
+        externalTrackId: existing.external_track_id,
+        externalPermalink: existing.permalink,
+        providerImportId: existing.id,
+        isPrimary: true,
+        verifiedAt: reconciliation.nextAvailability === "available" ? now : null,
+      })
+    }
+
+    kmaStore.save()
+    return {
+      importRecord: existing,
+      created: false,
+      duplicates: existing.duplicate_matches,
+      reconciliation,
+    }
+  }
+
+  const duplicates = getDuplicateCandidatesForTrack(fetched)
   const linkedDuplicateTrackId = duplicates.find((d) => d.existingTrackId)?.existingTrackId || null
+  const initialAvailability = fetched.isDeleted
+    ? "deleted"
+    : fetched.isAvailable === false
+      ? "unavailable"
+      : "available"
 
   const record: DbProviderImport = {
     id: createId(),
@@ -606,11 +760,240 @@ function storeProviderTrackSnapshot(
     imported_by: actorUserId,
     fetched_at: now,
     last_synced_at: now,
+    provider_availability: initialAvailability,
+    last_sync_status: initialAvailability === "available" ? "ok" : "unavailable",
+    last_error_code: null,
+    last_error_message: null,
+    failed_attempts: 0,
+    last_reconciled_at: now,
   }
 
   kmaStore.data.provider_imports.unshift(record)
   kmaStore.save()
-  return { importRecord: record, created: true, duplicates }
+  return { importRecord: record, created: true, duplicates, reconciliation: null }
+}
+
+function annotateDiscoveryTrack(track: KmaTrack) {
+  const existingImport = kmaStore.data.provider_imports.find(
+    (imp) => imp.provider === track.provider && imp.external_track_id === track.id
+  )
+  const duplicates = existingImport ? existingImport.duplicate_matches : getDuplicateCandidatesForTrack(track)
+  const matchedArtist = findMatchingArtistProfile(
+    {
+      provider: track.provider,
+      externalArtistId: track.artistId,
+      name: track.artistName,
+      handle: track.artistHandle,
+    },
+    kmaStore.data.artist_profiles
+  )
+  const matchedProfile = matchedArtist
+    ? kmaStore.data.artist_profiles.find((a) => a.id === matchedArtist.profileId) || null
+    : null
+
+  return {
+    id: track.id,
+    provider: track.provider,
+    title: track.title,
+    artist_name: track.artistName,
+    artist_handle: track.artistHandle,
+    artist_id: track.artistId,
+    genre: track.genre,
+    mood: track.mood,
+    tags: track.tags,
+    duration_seconds: track.durationSeconds,
+    artwork_url: track.artworkUrl,
+    permalink: track.permalink,
+    license: track.license,
+    copyright_line: track.copyrightLine,
+    isrc: track.isrc,
+    is_streamable: track.isStreamable,
+    is_stream_gated: track.isStreamGated,
+    is_unlisted: track.isUnlisted,
+    is_available: track.isAvailable !== false,
+    is_deleted: Boolean(track.isDeleted),
+    provider_play_count: track.playCount,
+    provider_favorite_count: track.favoriteCount,
+    provider_repost_count: track.repostCount,
+    provider_comment_count: track.commentCount,
+    already_imported: Boolean(existingImport),
+    existing_import_id: existingImport?.id || null,
+    linked_track_id: existingImport?.linked_track_id || null,
+    duplicate_matches: duplicates,
+    suggested_artist: matchedProfile
+      ? {
+          id: matchedProfile.id,
+          display_name: matchedProfile.display_name,
+          match_reason: matchedArtist!.matchReason,
+        }
+      : null,
+  }
+}
+
+async function reconcileSingleImport(
+  imp: DbProviderImport,
+  actor: SessionUser,
+  signal?: AbortSignal
+): Promise<{
+  import_id: string
+  external_track_id: string
+  title: string
+  outcome: "unchanged" | "updated" | "unavailable" | "deleted" | "reappeared" | "failed"
+  provider_availability: string
+  changed_fields: string[]
+  editorial_divergences: string[]
+  requires_editorial_review: boolean
+  error_code?: string
+  error_message?: string
+  summary: string
+}> {
+  const now = new Date().toISOString()
+  const linkedTrack = imp.linked_track_id
+    ? kmaStore.data.tracks.find((t) => t.id === imp.linked_track_id) || null
+    : null
+
+  try {
+    const upstream = await musicProvider.getTrackById(imp.external_track_id, {
+      bypassCache: true,
+      signal,
+    })
+
+    if (!upstream) {
+      const rec = reconcileProviderTrackSnapshot({
+        previous: {
+          title: imp.title,
+          genre: imp.genre,
+          artwork_url: imp.artwork_url,
+          license: imp.license,
+          is_streamable: imp.is_streamable,
+          is_stream_gated: imp.is_stream_gated,
+          is_unlisted: imp.is_unlisted,
+          provider_play_count: imp.provider_play_count,
+          provider_favorite_count: imp.provider_favorite_count,
+          provider_repost_count: imp.provider_repost_count,
+          provider_comment_count: imp.provider_comment_count,
+          provider_availability: imp.provider_availability || "available",
+        },
+        upstream: null,
+        kmaTrack: linkedTrack
+          ? {
+              title: linkedTrack.title,
+              genre: linkedTrack.genre,
+              editorial_status: linkedTrack.editorial_status,
+            }
+          : null,
+      })
+
+      imp.provider_availability = rec.nextAvailability
+      imp.last_sync_status = "unavailable"
+      imp.last_error_code = "not_found"
+      imp.last_error_message = rec.summary
+      imp.last_reconciled_at = now
+      kmaStore.save()
+
+      if (rec.requiresEditorialReview && linkedTrack) {
+        kmaStore.recordEditorialReview({
+          entityType: "track",
+          entityId: linkedTrack.id,
+          reviewerId: actor.id,
+          decision: "request_changes",
+          notes: `Reconciliation alert: ${rec.summary}`,
+        })
+      }
+
+      return {
+        import_id: imp.id,
+        external_track_id: imp.external_track_id,
+        title: imp.title,
+        outcome: rec.outcome,
+        provider_availability: rec.nextAvailability,
+        changed_fields: rec.changedFields,
+        editorial_divergences: rec.editorialDivergences,
+        requires_editorial_review: rec.requiresEditorialReview,
+        summary: rec.summary,
+      }
+    }
+
+    const stored = storeProviderTrackSnapshot(upstream, actor.id)
+    const rec = stored.reconciliation!
+    if (rec.requiresEditorialReview && linkedTrack) {
+      kmaStore.recordEditorialReview({
+        entityType: "track",
+        entityId: linkedTrack.id,
+        reviewerId: actor.id,
+        decision: "request_changes",
+        notes: `Reconciliation alert: ${rec.summary}`,
+      })
+    }
+
+    return {
+      import_id: imp.id,
+      external_track_id: imp.external_track_id,
+      title: imp.title,
+      outcome: rec.outcome,
+      provider_availability: rec.nextAvailability,
+      changed_fields: rec.changedFields,
+      editorial_divergences: rec.editorialDivergences,
+      requires_editorial_review: rec.requiresEditorialReview,
+      summary: rec.summary,
+    }
+  } catch (err) {
+    const code = err instanceof ProviderError ? err.kind : "network_error"
+    const message = err instanceof Error ? err.message : "Failed to reconcile track with Audius."
+    imp.last_sync_status = "failed"
+    if (imp.provider_availability !== "deleted" && imp.provider_availability !== "unavailable") {
+      imp.provider_availability = "sync_failed"
+    }
+    imp.last_error_code = code
+    imp.last_error_message = message
+    imp.failed_attempts = (imp.failed_attempts || 0) + 1
+    imp.last_reconciled_at = now
+    kmaStore.save()
+
+    return {
+      import_id: imp.id,
+      external_track_id: imp.external_track_id,
+      title: imp.title,
+      outcome: "failed",
+      provider_availability: imp.provider_availability || "sync_failed",
+      changed_fields: [],
+      editorial_divergences: [],
+      requires_editorial_review: false,
+      error_code: code,
+      error_message: message,
+      summary: message,
+    }
+  }
+}
+
+function listEnrichedProviderReferences() {
+  const byTrack = new Map<string, number>()
+  const byExternal = new Map<string, number>()
+  for (const ref of kmaStore.data.provider_track_references) {
+    byTrack.set(ref.track_id, (byTrack.get(ref.track_id) || 0) + 1)
+    const extKey = `${ref.provider_slug}:${ref.external_track_id}`
+    byExternal.set(extKey, (byExternal.get(extKey) || 0) + 1)
+  }
+
+  return kmaStore.data.provider_track_references.map((ref) => {
+    const track = kmaStore.data.tracks.find((t) => t.id === ref.track_id) || null
+    const imp = ref.provider_import_id
+      ? kmaStore.data.provider_imports.find((i) => i.id === ref.provider_import_id) || null
+      : kmaStore.data.provider_imports.find(
+          (i) => i.provider === ref.provider_slug && i.external_track_id === ref.external_track_id
+        ) || null
+    const extKey = `${ref.provider_slug}:${ref.external_track_id}`
+    return {
+      ...ref,
+      track_title: track?.title || null,
+      track_editorial_status: track?.editorial_status || null,
+      track_rights_status: track?.rights_status || null,
+      provider_availability: imp?.provider_availability || "available",
+      last_sync_status: imp?.last_sync_status || "ok",
+      duplicate_external_ref: (byExternal.get(extKey) || 0) > 1,
+      multiple_refs_on_track: (byTrack.get(ref.track_id) || 0) > 1,
+    }
+  })
 }
 
 async function createServer() {
@@ -1805,6 +2188,11 @@ async function createServer() {
       counts: {
         provider_imports: d.provider_imports.length,
         duplicates: d.provider_imports.filter((i) => i.import_status === "duplicate").length,
+        failed_imports: d.provider_imports.filter((i) => i.last_sync_status === "failed").length,
+        unavailable_imports: d.provider_imports.filter(
+          (i) => i.provider_availability === "unavailable" || i.provider_availability === "deleted"
+        ).length,
+        provider_references: d.provider_track_references.length,
         tracks_total: d.tracks.length,
         tracks_by_status: statusCounts,
         artists_total: d.artist_profiles.length,
@@ -1834,12 +2222,13 @@ async function createServer() {
     })
   })
 
-  // Audius Import (Fetch → Store raw snapshot + duplicate detection; NEVER auto-publishes)
-  app.post("/api/admin/audius/fetch", requireEditorial, async (req, res) => {
-    const actor = getRequestUser(req)!
-    const mode = String(req.body?.mode || "handle")
+  // Audius Discover (Preview only — does NOT write to database or publish)
+  app.post("/api/admin/audius/discover", requireEditorial, async (req, res) => {
+    const mode = String(req.body?.mode || "search")
     const query = String(req.body?.query || process.env.KMA_AUDIUS_HANDLE || "").trim()
-    const limit = Math.min(Math.max(Number(req.body?.limit || 30), 1), 150)
+    const limit = Math.min(Math.max(Number(req.body?.limit || 20), 1), MAX_BATCH_SIZE)
+    const offset = Math.max(0, Math.floor(Number(req.body?.offset || 0)))
+    const genre = typeof req.body?.genre === "string" ? req.body.genre.trim() : undefined
 
     if (mode !== "trending" && !query) {
       res.status(400).json({ error: "Enter an Audius handle, search term, or track ID." })
@@ -1849,26 +2238,96 @@ async function createServer() {
     try {
       let fetchedTracks: KmaTrack[] = []
       let sourceLabel = query || "Audius Trending"
+      let hasMore = false
 
       if (mode === "trending") {
-        fetchedTracks = await musicProvider.getTrendingTracks({ limit: Math.min(limit, 50) })
-        sourceLabel = "Audius Trending"
+        fetchedTracks = await musicProvider.getTrendingTracks({ genre, limit, offset, bypassCache: Boolean(req.body?.bypass_cache) })
+        sourceLabel = genre ? `Audius Trending (${genre})` : "Audius Trending"
+        hasMore = fetchedTracks.length === limit
       } else if (mode === "track_id") {
-        const track = await musicProvider.getTrackById(query)
+        const track = await musicProvider.getTrackById(query, { bypassCache: true })
         if (track) fetchedTracks = [track]
       } else if (mode === "search") {
-        fetchedTracks = await musicProvider.searchTracks(query, limit)
+        fetchedTracks = await musicProvider.searchTracks(query, limit, { offset, bypassCache: Boolean(req.body?.bypass_cache) })
+        hasMore = fetchedTracks.length === limit
       } else {
-        const result = await musicProvider.getArtistAllTracks(query, limit)
+        const result = await musicProvider.getArtistAllTracks(query, limit, { offset, bypassCache: Boolean(req.body?.bypass_cache) })
         if (!result) {
           res.status(404).json({ error: `Audius handle "${query}" was not found.` })
           return
         }
         fetchedTracks = result.tracks
         sourceLabel = `@${result.artist.handle}`
+        hasMore = result.hasMore
       }
 
-      const summary = { fetched: fetchedTracks.length, created: 0, updated: 0, duplicates: 0 }
+      const items = fetchedTracks.map(annotateDiscoveryTrack)
+      res.json({
+        source: sourceLabel,
+        mode,
+        limit,
+        offset,
+        has_more: hasMore,
+        next_offset: hasMore ? offset + items.length : null,
+        items,
+      })
+    } catch (err) {
+      res.status(providerErrorHttpStatus(err)).json({
+        error: err instanceof Error ? err.message : "Failed to discover tracks from Audius.",
+        error_kind: err instanceof ProviderError ? err.kind : "network_error",
+        retryable: err instanceof ProviderError ? err.retryable : true,
+      })
+    }
+  })
+
+  // Audius Import (Fetch → Store raw snapshot + duplicate detection; NEVER auto-publishes)
+  app.post("/api/admin/audius/fetch", requireEditorial, async (req, res) => {
+    const actor = getRequestUser(req)!
+    const mode = String(req.body?.mode || "handle")
+    const query = String(req.body?.query || process.env.KMA_AUDIUS_HANDLE || "").trim()
+    const limit = Math.min(Math.max(Number(req.body?.limit || 30), 1), 150)
+    const offset = Math.max(0, Math.floor(Number(req.body?.offset || 0)))
+    const bypassCache = Boolean(req.body?.bypass_cache)
+
+    if (mode !== "trending" && !query) {
+      res.status(400).json({ error: "Enter an Audius handle, search term, or track ID." })
+      return
+    }
+
+    try {
+      let fetchedTracks: KmaTrack[] = []
+      let sourceLabel = query || "Audius Trending"
+      let hasMore = false
+
+      if (mode === "trending") {
+        fetchedTracks = await musicProvider.getTrendingTracks({
+          limit: Math.min(limit, MAX_BATCH_SIZE),
+          offset,
+          bypassCache,
+        })
+        sourceLabel = "Audius Trending"
+        hasMore = fetchedTracks.length === Math.min(limit, MAX_BATCH_SIZE)
+      } else if (mode === "track_id") {
+        const track = await musicProvider.getTrackById(query, { bypassCache: true })
+        if (track) fetchedTracks = [track]
+      } else if (mode === "search") {
+        fetchedTracks = await musicProvider.searchTracks(query, Math.min(limit, MAX_BATCH_SIZE), {
+          offset,
+          bypassCache,
+        })
+        hasMore = fetchedTracks.length === Math.min(limit, MAX_BATCH_SIZE)
+      } else {
+        const result = await musicProvider.getArtistAllTracks(query, limit, { offset, bypassCache })
+        if (!result) {
+          res.status(404).json({ error: `Audius handle "${query}" was not found.` })
+          return
+        }
+        fetchedTracks = result.tracks
+        sourceLabel = `@${result.artist.handle}`
+        hasMore = result.hasMore
+      }
+
+      const summary = { fetched: fetchedTracks.length, created: 0, updated: 0, duplicates: 0, has_more: hasMore }
       const items: DbProviderImport[] = []
       for (const track of fetchedTracks) {
         const outcome = storeProviderTrackSnapshot(track, actor.id)
@@ -1884,7 +2343,7 @@ async function createServer() {
         action: "audius.import_fetched",
         entityType: "provider_import",
         entityId: sourceLabel,
-        metadata: { mode, query, ...summary },
+        metadata: { mode, query, offset, ...summary },
       })
 
       res.json({
@@ -1893,17 +2352,208 @@ async function createServer() {
         imports: items,
       })
     } catch (err) {
-      res.status(502).json({
+      kmaStore.logAudit({
+        actorUserId: actor.id,
+        actorEmail: actor.email,
+        action: "audius.import_failed",
+        entityType: "provider_import",
+        entityId: query || mode,
+        metadata: {
+          mode,
+          query,
+          error_kind: err instanceof ProviderError ? err.kind : "network_error",
+          error: err instanceof Error ? err.message : "Failed to fetch tracks from Audius.",
+        },
+      })
+      res.status(providerErrorHttpStatus(err)).json({
         error: err instanceof Error ? err.message : "Failed to fetch tracks from Audius.",
+        error_kind: err instanceof ProviderError ? err.kind : "network_error",
+        retryable: err instanceof ProviderError ? err.retryable : true,
       })
     }
   })
 
+  // Audius Batch Import (bounded, re-fetches authoritative snapshots from Audius, idempotent, NEVER auto-publishes)
+  app.post("/api/admin/audius/import-batch", requireEditorial, async (req, res) => {
+    const actor = getRequestUser(req)!
+    const rawIds: unknown[] = Array.isArray(req.body?.track_ids) ? req.body.track_ids : []
+    const trackIds = Array.from(
+      new Set(rawIds.map((id) => String(id || "").trim()).filter(Boolean))
+    ).slice(0, MAX_BATCH_SIZE)
+
+    if (trackIds.length === 0) {
+      res.status(400).json({ error: "Select at least one Audius track ID to import." })
+      return
+    }
+
+    const summary = { requested: trackIds.length, created: 0, updated: 0, duplicates: 0, failed: 0 }
+    const results: Array<{
+      external_track_id: string
+      status: "created" | "updated" | "duplicate" | "failed"
+      import_record?: DbProviderImport
+      error_code?: string
+      error_message?: string
+    }> = []
+
+    for (const trackId of trackIds) {
+      try {
+        const fetched = await musicProvider.getTrackById(trackId, { bypassCache: true })
+        if (!fetched) {
+          summary.failed += 1
+          results.push({
+            external_track_id: trackId,
+            status: "failed",
+            error_code: "not_found",
+            error_message: `Track ID "${trackId}" was not found on Audius.`,
+          })
+          continue
+        }
+        const stored = storeProviderTrackSnapshot(fetched, actor.id)
+        if (stored.created) {
+          summary.created += 1
+          if (stored.duplicates.length > 0) summary.duplicates += 1
+          results.push({
+            external_track_id: trackId,
+            status: stored.duplicates.length > 0 ? "duplicate" : "created",
+            import_record: stored.importRecord,
+          })
+        } else {
+          summary.updated += 1
+          results.push({
+            external_track_id: trackId,
+            status: "updated",
+            import_record: stored.importRecord,
+          })
+        }
+      } catch (err) {
+        summary.failed += 1
+        results.push({
+          external_track_id: trackId,
+          status: "failed",
+          error_code: err instanceof ProviderError ? err.kind : "network_error",
+          error_message: err instanceof Error ? err.message : "Failed to import track from Audius.",
+        })
+      }
+    }
+
+    kmaStore.logAudit({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      action: "audius.batch_imported",
+      entityType: "provider_import",
+      entityId: `batch:${trackIds.length}`,
+      metadata: { ...summary, track_ids: trackIds },
+    })
+
+    res.json({ summary, results })
+  })
+
+  // Controlled Reconciliation (never overwrites KMA editorial fields, never deletes KMA records)
+  app.post("/api/admin/audius/reconcile", requireEditorial, async (req, res) => {
+    const actor = getRequestUser(req)!
+    const requestedIds: string[] = Array.isArray(req.body?.import_ids)
+      ? Array.from(new Set(req.body.import_ids.map((id: unknown) => String(id || "").trim()).filter(Boolean)))
+      : []
+    const targets = (
+      requestedIds.length > 0
+        ? kmaStore.data.provider_imports.filter((imp) => requestedIds.includes(imp.id))
+        : kmaStore.data.provider_imports
+    ).slice(0, MAX_BATCH_SIZE)
+
+    if (targets.length === 0) {
+      res.json({
+        summary: { checked: 0, unchanged: 0, updated: 0, unavailable: 0, deleted: 0, reappeared: 0, failed: 0, review_flagged: 0 },
+        results: [],
+      })
+      return
+    }
+
+    const summary = {
+      checked: targets.length,
+      unchanged: 0,
+      updated: 0,
+      unavailable: 0,
+      deleted: 0,
+      reappeared: 0,
+      failed: 0,
+      review_flagged: 0,
+    }
+    const results = []
+    for (const imp of targets) {
+      const outcome = await reconcileSingleImport(imp, actor)
+      summary[outcome.outcome] += 1
+      if (outcome.requires_editorial_review) summary.review_flagged += 1
+      results.push(outcome)
+    }
+
+    kmaStore.logAudit({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      action: "reconciliation.run_completed",
+      entityType: "provider_import",
+      entityId: `reconcile:${targets.length}`,
+      metadata: summary,
+    })
+
+    res.json({ summary, results })
+  })
+
   app.get("/api/admin/imports", requireEditorial, (req, res) => {
     const status = typeof req.query.status === "string" ? req.query.status : ""
+    const availability = typeof req.query.availability === "string" ? req.query.availability : ""
+    const syncStatus = typeof req.query.sync_status === "string" ? req.query.sync_status : ""
     let list = kmaStore.data.provider_imports
     if (status) list = list.filter((imp) => imp.import_status === status)
+    if (availability) list = list.filter((imp) => (imp.provider_availability || "available") === availability)
+    if (syncStatus) list = list.filter((imp) => (imp.last_sync_status || "ok") === syncStatus)
     res.json({ imports: list })
+  })
+
+  app.post("/api/admin/imports/:id/retry", requireEditorial, async (req, res) => {
+    const actor = getRequestUser(req)!
+    const imp = kmaStore.data.provider_imports.find((i) => i.id === req.params.id)
+    if (!imp) {
+      res.status(404).json({ error: "Import record not found." })
+      return
+    }
+    const result = await reconcileSingleImport(imp, actor)
+    kmaStore.logAudit({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      action: "provider_import.retried",
+      entityType: "provider_import",
+      entityId: imp.id,
+      metadata: {
+        external_track_id: imp.external_track_id,
+        outcome: result.outcome,
+        error_code: result.error_code || null,
+      },
+    })
+    res.json({ result, import_record: imp })
+  })
+
+  app.get("/api/admin/import-history", requireEditorial, (_req, res) => {
+    const runs = kmaStore.data.audit_records
+      .filter(
+        (r) =>
+          r.action.startsWith("audius.") ||
+          r.action.startsWith("provider_import.") ||
+          r.action.startsWith("reconciliation.")
+      )
+      .slice(0, 60)
+    const failures = kmaStore.data.provider_imports.filter(
+      (i) =>
+        i.last_sync_status === "failed" ||
+        i.provider_availability === "unavailable" ||
+        i.provider_availability === "deleted" ||
+        i.provider_availability === "sync_failed"
+    )
+    const references = listEnrichedProviderReferences()
+    res.json({ runs, failures, references })
+  })
+
+  app.get("/api/admin/provider-references", requireEditorial, (_req, res) => {
+    res.json({ references: listEnrichedProviderReferences() })
   })
 
   // Admin-only preview stream for imported tracks before publication
@@ -1951,10 +2601,45 @@ async function createServer() {
     }
 
     const title = String(req.body?.title || imp.title).trim()
-    const artistProfileId = req.body?.artist_profile_id ? String(req.body.artist_profile_id) : null
+    let artistCredits: DbTrack["artist_credits"] = []
+    if (Array.isArray(req.body?.artist_credits)) {
+      artistCredits = req.body.artist_credits
+        .filter((c: any) => c && c.artist_profile_id)
+        .map((c: any, idx: number) => ({
+          artist_profile_id: String(c.artist_profile_id),
+          role: String(c.role || "primary"),
+          credit_notes: String(c.credit_notes || ""),
+          position: typeof c.position === "number" ? c.position : idx,
+        }))
+    } else if (req.body?.artist_profile_id) {
+      artistCredits = [
+        { artist_profile_id: String(req.body.artist_profile_id), role: "primary", credit_notes: "", position: 0 },
+      ]
+    }
+
+    let matchedArtistReason: string | null = null
+    if (artistCredits.length === 0 && req.body?.auto_match_artist !== false) {
+      const autoMatch = findMatchingArtistProfile(
+        {
+          provider: imp.provider,
+          externalArtistId: imp.external_artist_id,
+          name: imp.external_artist_name,
+          handle: imp.external_artist_handle,
+        },
+        kmaStore.data.artist_profiles
+      )
+      if (autoMatch) {
+        matchedArtistReason = autoMatch.matchReason
+        artistCredits = [
+          { artist_profile_id: autoMatch.profileId, role: "primary", credit_notes: "", position: 0 },
+        ]
+      }
+    }
+
     const takenSlugs = new Set(kmaStore.data.tracks.map((t) => t.slug))
     const now = new Date().toISOString()
 
+    // Importing/organising NEVER auto-approves or auto-publishes; rights_status starts strictly as 'pending'.
     const track: DbTrack = {
       id: createId(),
       slug: uniqueSlug(title, takenSlugs),
@@ -1969,18 +2654,16 @@ async function createServer() {
       isrc_code: imp.isrc,
       iswc_code: imp.iswc,
       duration_seconds: imp.duration_seconds,
-      track_number: null,
-      release_year: null,
+      track_number: req.body?.track_number ? Number(req.body.track_number) : null,
+      release_year: req.body?.release_year ? Number(req.body.release_year) : null,
       artwork_url: imp.artwork_url,
       external_provider: imp.provider,
       external_track_id: imp.external_track_id,
       external_permalink: imp.permalink,
-      artist_credits: artistProfileId
-        ? [{ artist_profile_id: artistProfileId, role: "primary", credit_notes: "", position: 0 }]
-        : [],
+      artist_credits: artistCredits,
       kma_play_count: 0,
       kma_like_count: 0,
-      editorial_status: artistProfileId ? "organised" : "imported",
+      editorial_status: artistCredits.length > 0 ? "organised" : "imported",
       rights_status: "pending",
       editorial_notes: "",
       published_at: null,
@@ -1992,16 +2675,36 @@ async function createServer() {
     kmaStore.data.tracks.unshift(track)
     imp.import_status = "linked"
     imp.linked_track_id = track.id
+    const refOutcome = kmaStore.upsertProviderTrackReference({
+      trackId: track.id,
+      providerSlug: imp.provider,
+      externalTrackId: imp.external_track_id,
+      externalPermalink: imp.permalink,
+      providerImportId: imp.id,
+      isPrimary: true,
+      verifiedAt: imp.provider_availability === "available" ? now : null,
+    })
     kmaStore.logAudit({
       actorUserId: actor.id,
       actorEmail: actor.email,
       action: "track.created_from_import",
       entityType: "track",
       entityId: track.id,
-      metadata: { import_id: imp.id, external_track_id: imp.external_track_id, title: track.title },
+      metadata: {
+        import_id: imp.id,
+        external_track_id: imp.external_track_id,
+        title: track.title,
+        artist_credit_count: artistCredits.length,
+        matched_artist_reason: matchedArtistReason,
+      },
     })
 
-    res.status(201).json({ track, import_record: imp })
+    res.status(201).json({
+      track,
+      import_record: imp,
+      provider_reference: refOutcome.reference,
+      matched_artist_reason: matchedArtistReason,
+    })
   })
 
   // Tracks Management + Rights Declarations + Publish Gate
@@ -2013,6 +2716,15 @@ async function createServer() {
       const imp = findImportForTrack(t)
       const rights = kmaStore.data.rights_declarations.filter((r) => r.track_id === t.id)
       const artists = getTrackArtists(t)
+      const editorialDivergences: string[] = []
+      if (imp) {
+        if (normalizeComparableText(t.title) !== normalizeComparableText(imp.title)) {
+          editorialDivergences.push("title")
+        }
+        if (imp.genre && normalizeComparableText(t.genre) !== normalizeComparableText(imp.genre)) {
+          editorialDivergences.push("genre")
+        }
+      }
       return {
         ...t,
         artists,
@@ -2023,6 +2735,7 @@ async function createServer() {
               provider: imp.provider,
               external_track_id: imp.external_track_id,
               original_title: imp.title,
+              external_genre: imp.genre,
               external_artist_name: imp.external_artist_name,
               external_artist_handle: imp.external_artist_handle,
               license: imp.license,
@@ -2032,6 +2745,13 @@ async function createServer() {
               audius_play_count: imp.provider_play_count,
               audius_favorite_count: imp.provider_favorite_count,
               audius_repost_count: imp.provider_repost_count,
+              provider_availability: imp.provider_availability || "available",
+              last_sync_status: imp.last_sync_status || "ok",
+              last_error_code: imp.last_error_code ?? null,
+              last_error_message: imp.last_error_message ?? null,
+              failed_attempts: imp.failed_attempts ?? 0,
+              last_reconciled_at: imp.last_reconciled_at ?? null,
+              editorial_divergences: editorialDivergences,
               last_synced_at: imp.last_synced_at,
             }
           : null,
@@ -2287,6 +3007,7 @@ async function createServer() {
       slug: uniqueSlug(b.slug || display_name, takenSlugs),
       display_name,
       sort_name: String(b.sort_name || display_name),
+      aliases: normalizeAliases(b.aliases),
       biography: String(b.biography || ""),
       historical_background: String(b.historical_background || ""),
       musical_contributions: String(b.musical_contributions || ""),
@@ -2358,6 +3079,7 @@ async function createServer() {
     for (const f of strFields) {
       if (typeof b[f] === "string") artist[f] = b[f]
     }
+    if (b.aliases !== undefined) artist.aliases = normalizeAliases(b.aliases)
     if (b.portrait_url !== undefined) artist.portrait_url = b.portrait_url ? String(b.portrait_url).trim() : null
     if (b.cover_url !== undefined) artist.cover_url = b.cover_url ? String(b.cover_url).trim() : null
     if (b.birth_year !== undefined) artist.birth_year = b.birth_year ? Number(b.birth_year) : null

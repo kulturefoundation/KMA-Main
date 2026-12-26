@@ -6,6 +6,7 @@ import type {
   DuplicateMatch,
   EditorialReviewDecision,
   EditorialReviewEntityType,
+  ProviderAvailabilityStatus,
   TrackEditorialStatus,
   TrackRightsStatus,
   UserRole,
@@ -73,6 +74,24 @@ export interface DbProviderImport {
   imported_by: string | null
   fetched_at: string
   last_synced_at: string
+  provider_availability?: ProviderAvailabilityStatus
+  last_sync_status?: "ok" | "failed" | "unavailable"
+  last_error_code?: string | null
+  last_error_message?: string | null
+  failed_attempts?: number
+  last_reconciled_at?: string | null
+}
+
+export interface DbProviderTrackReference {
+  id: string
+  track_id: string
+  provider_slug: string
+  external_track_id: string
+  external_permalink: string | null
+  provider_import_id: string | null
+  is_primary: boolean
+  last_verified_at: string | null
+  created_at: string
 }
 
 export interface DbTimelineEvent {
@@ -119,6 +138,7 @@ export interface DbArtistProfile {
   slug: string
   display_name: string
   sort_name: string
+  aliases?: string[]
   biography: string
   historical_background: string
   musical_contributions: string
@@ -370,6 +390,7 @@ export interface KmaStoreData {
   users: DbUser[]
   sessions: DbSession[]
   provider_imports: DbProviderImport[]
+  provider_track_references: DbProviderTrackReference[]
   artist_profiles: DbArtistProfile[]
   artist_profile_managers: DbProfileManager[]
   releases: DbRelease[]
@@ -396,6 +417,7 @@ function emptyStore(): KmaStoreData {
     users: [],
     sessions: [],
     provider_imports: [],
+    provider_track_references: [],
     artist_profiles: [],
     artist_profile_managers: [],
     releases: [],
@@ -501,6 +523,26 @@ export class KmaStore {
         const merged: KmaStoreData = {
           ...emptyStore(),
           ...parsed,
+          provider_imports: Array.isArray(parsed.provider_imports)
+            ? parsed.provider_imports.map((imp) => ({
+                ...imp,
+                provider_availability: imp.provider_availability || "available",
+                last_sync_status: imp.last_sync_status || "ok",
+                last_error_code: imp.last_error_code ?? null,
+                last_error_message: imp.last_error_message ?? null,
+                failed_attempts: typeof imp.failed_attempts === "number" ? imp.failed_attempts : 0,
+                last_reconciled_at: imp.last_reconciled_at ?? null,
+              }))
+            : [],
+          provider_track_references: Array.isArray(parsed.provider_track_references)
+            ? parsed.provider_track_references
+            : [],
+          artist_profiles: Array.isArray(parsed.artist_profiles)
+            ? parsed.artist_profiles.map((a) => ({
+                ...a,
+                aliases: Array.isArray(a.aliases) ? a.aliases : [],
+              }))
+            : [],
           sessions: this.normalizeLoadedSessions(parsed.sessions),
           editorial_reviews: Array.isArray(parsed.editorial_reviews) ? parsed.editorial_reviews : [],
         }
@@ -678,6 +720,44 @@ export class KmaStore {
       void this.repository.insertAuditRecord(record)
     }
     return record
+  }
+
+  upsertProviderTrackReference(params: {
+    trackId: string
+    providerSlug: string
+    externalTrackId: string
+    externalPermalink: string | null
+    providerImportId: string | null
+    isPrimary?: boolean
+    verifiedAt?: string | null
+  }): { reference: DbProviderTrackReference; created: boolean } {
+    const now = new Date().toISOString()
+    const existing = this.data.provider_track_references.find(
+      (ref) =>
+        ref.provider_slug === params.providerSlug &&
+        ref.external_track_id === params.externalTrackId
+    )
+    if (existing) {
+      existing.track_id = params.trackId
+      existing.external_permalink = params.externalPermalink ?? existing.external_permalink
+      existing.provider_import_id = params.providerImportId ?? existing.provider_import_id
+      existing.is_primary = params.isPrimary ?? existing.is_primary
+      existing.last_verified_at = params.verifiedAt === undefined ? now : params.verifiedAt
+      return { reference: existing, created: false }
+    }
+    const created: DbProviderTrackReference = {
+      id: createId(),
+      track_id: params.trackId,
+      provider_slug: params.providerSlug,
+      external_track_id: params.externalTrackId,
+      external_permalink: params.externalPermalink,
+      provider_import_id: params.providerImportId,
+      is_primary: params.isPrimary ?? true,
+      last_verified_at: params.verifiedAt === undefined ? now : params.verifiedAt,
+      created_at: now,
+    }
+    this.data.provider_track_references.unshift(created)
+    return { reference: created, created: true }
   }
 }
 

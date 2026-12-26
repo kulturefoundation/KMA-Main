@@ -58,38 +58,38 @@ export default function KmaArtistApplicationForm() {
   ]
 
   return (
-    <main className="min-h-screen bg-[#faf8f3] text-[#0a0a08]">
+    <main className="min-h-screen bg-[var(--kma-canvas)] text-[var(--kma-ink)]">
       <div className="mx-auto max-w-5xl px-5 py-12 sm:px-8 lg:py-16">
-        <Link to="/artists" className="text-xs uppercase tracking-[0.2em] text-[#9a7938]">← KMA Artist Catalogue</Link>
+        <Link to="/artists" className="text-xs uppercase tracking-[0.2em] text-[var(--kma-brass)]">← KMA Artist Catalogue</Link>
         <div className="mt-10 grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
           <div>
-            <p className="text-xs uppercase tracking-[0.22em] text-[#9a7938]">Artist submissions</p>
+            <p className="text-xs uppercase tracking-[0.22em] text-[var(--kma-brass)]">Artist submissions</p>
             <h1 className="mt-4 font-serif text-5xl leading-tight">Apply to be part of the catalogue.</h1>
-            <p className="mt-6 text-sm leading-7 text-[#625d53]">KMA reviews every submission. Applying does not automatically create a public profile, approve a release, or transfer any rights. We will contact you after editorial review.</p>
-            <p className="mt-6 border-l border-[#c9b88f] pl-4 text-sm leading-6 text-[#777064]">There is no payment to apply and no guarantee of acceptance. We are building a considered East African music record, not an open upload directory.</p>
+            <p className="mt-6 text-sm leading-7 text-[var(--kma-ink-secondary)]">KMA reviews every submission. Applying does not automatically create a public profile, approve a release, or transfer any rights. We will contact you after editorial review.</p>
+            <p className="mt-6 border-l border-[var(--kma-brass)] pl-4 text-sm leading-6 text-[var(--kma-ink-muted)]">There is no payment to apply and no guarantee of acceptance. We are building a considered East African music record, not an open upload directory.</p>
           </div>
-          <form onSubmit={submit} className="space-y-5 border border-[#d9d3c6] p-6 sm:p-8">
+          <form onSubmit={submit} className="space-y-5 border border-[var(--kma-line)] p-6 sm:p-8">
             {fields.map(([key, label, type]) => (
-              <label key={key} className="block text-xs uppercase tracking-wider text-[#6a655a]">
+              <label key={key} className="block text-xs uppercase tracking-wider text-[var(--kma-ink-muted)]">
                 {label}
-                <input required type={type} value={form[key]} onChange={(event) => update(key, event.target.value)} className="mt-2 w-full border border-[#d9d3c6] bg-transparent px-4 py-3 text-sm normal-case tracking-normal text-[#0a0a08] outline-none focus:border-[#9a7938]" />
+                <input required type={type} value={form[key]} onChange={(event) => update(key, event.target.value)} className="mt-2 w-full border border-[var(--kma-line)] bg-transparent px-4 py-3 text-sm normal-case tracking-normal text-[var(--kma-ink)] outline-none focus:border-[var(--kma-brass)]" />
               </label>
             ))}
-            <label className="block text-xs uppercase tracking-wider text-[#6a655a]">
+            <label className="block text-xs uppercase tracking-wider text-[var(--kma-ink-muted)]">
               Artist biography
-              <textarea required rows={5} value={form.biography} onChange={(event) => update("biography", event.target.value)} className="mt-2 w-full border border-[#d9d3c6] bg-transparent px-4 py-3 text-sm normal-case tracking-normal text-[#0a0a08] outline-none focus:border-[#9a7938]" />
+              <textarea required rows={5} value={form.biography} onChange={(event) => update("biography", event.target.value)} className="mt-2 w-full border border-[var(--kma-line)] bg-transparent px-4 py-3 text-sm normal-case tracking-normal text-[var(--kma-ink)] outline-none focus:border-[var(--kma-brass)]" />
             </label>
-            <label className="block text-xs uppercase tracking-wider text-[#6a655a]">
+            <label className="block text-xs uppercase tracking-wider text-[var(--kma-ink-muted)]">
               Music links (paste one or more URLs)
-              <textarea required rows={3} value={form.music_links_text} onChange={(event) => update("music_links_text", event.target.value)} placeholder="https://…" className="mt-2 w-full border border-[#d9d3c6] bg-transparent px-4 py-3 text-sm normal-case tracking-normal text-[#0a0a08] outline-none focus:border-[#9a7938]" />
+              <textarea required rows={3} value={form.music_links_text} onChange={(event) => update("music_links_text", event.target.value)} placeholder="https://…" className="mt-2 w-full border border-[var(--kma-line)] bg-transparent px-4 py-3 text-sm normal-case tracking-normal text-[var(--kma-ink)] outline-none focus:border-[var(--kma-brass)]" />
             </label>
-            <label className="block text-xs uppercase tracking-wider text-[#6a655a]">
+            <label className="block text-xs uppercase tracking-wider text-[var(--kma-ink-muted)]">
               Rights declaration
-              <textarea required rows={4} value={form.rights_declaration} onChange={(event) => update("rights_declaration", event.target.value)} placeholder="Explain your relationship to the recordings and the rights you control or are authorised to submit." className="mt-2 w-full border border-[#d9d3c6] bg-transparent px-4 py-3 text-sm normal-case tracking-normal text-[#0a0a08] outline-none focus:border-[#9a7938]" />
+              <textarea required rows={4} value={form.rights_declaration} onChange={(event) => update("rights_declaration", event.target.value)} placeholder="Explain your relationship to the recordings and the rights you control or are authorised to submit." className="mt-2 w-full border border-[var(--kma-line)] bg-transparent px-4 py-3 text-sm normal-case tracking-normal text-[var(--kma-ink)] outline-none focus:border-[var(--kma-brass)]" />
             </label>
             {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-            {success && <p role="status" className="border border-[#c9b88f] p-4 text-sm text-[#5e5a50]">{success}</p>}
-            <button disabled={submitting} className="bg-[#0a0a08] px-6 py-3 text-xs uppercase tracking-[0.16em] text-[#faf8f3] disabled:opacity-50">{submitting ? "Submitting…" : "Submit for editorial review"}</button>
+            {success && <p role="status" className="border border-[var(--kma-brass)] p-4 text-sm text-[var(--kma-ink-secondary)]">{success}</p>}
+            <button disabled={submitting} className="bg-[var(--kma-brass)] px-6 py-3 text-xs uppercase tracking-[0.16em] text-[var(--kma-brass-ink)] disabled:opacity-50">{submitting ? "Submitting…" : "Submit for editorial review"}</button>
           </form>
         </div>
       </div>

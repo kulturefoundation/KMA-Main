@@ -20,7 +20,7 @@ declare global {
 }
 
 window.ENV = window.ENV || {
-  APP_NAME: "Kulture Media Africa",
+  APP_NAME: "KMA Heritage Sounds",
   DISPLAY_HERO: "false",
   TENANT_ID: 1,
   TENANT_CENTRAL: true,
